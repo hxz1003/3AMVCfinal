@@ -9,10 +9,10 @@ seed = 1;  % 固定随机种子；用于锚点缓存键和 KMeans 重复评价�
 rng(seed, 'twister');  % 初始化 MATLAB 随机数流，避免不同会话中的 KMeans 初始化差异。
 
 config = struct();  % 创建配置结构体，后续字段会传入 run_biclr_grid_search。
-config.betaList = [5 10 15];  % res_biclr 粗搜索中 beta=10 最优，精细搜索围绕该点小范围扩展。
-config.lambdaList = [1e2 3e2 1e3 3e3];  % 粗搜索最优在 1e2，保留原精细搜索中的 3e2/1e3/3e3 以复核局部稳定性。
-config.lambdaBICList = [1 1.5 2 2.5];  % 粗搜索最优在 2，保留 1/1.5 并向 2.5 扩展以检查更强惩罚是否欠分裂。
-config.minNodeSizeList = [40 60 80];  % 粗搜索最优在 40，已有精细搜索显示 60 有价值，因此保留 40/60/80。
+config.betaList = [1 5 10 20 50];  % 0527 结果 bestMean beta=10 位于前轮下界，向低侧 1/5 扩展并保留 20/50。
+config.lambdaList = [10 50 100 500 1e3];  % 0527 结果 bestMean lambda=100 位于前轮下界，向 10/50 扩展以确认更低对齐强度。
+config.lambdaBICList = [0.25 0.5 1 1.5 2];  % 0527 结果 bestMean lambdaBIC=1 位于前轮下界，向 0.25/0.5 扩展弱惩罚方向。
+config.minNodeSizeList = [40 60 80 100 120];  % 0527 结果 bestMean minNodeSize=80，围绕该值向两侧扩展。
 config.anchorOptions = struct( ...  % BIC-LR 锚点生成的固定工程参数，和 lambdaBIC/minNodeSize 网格共同决定锚点。
     'tauSplit', 0, ...  % 接受分裂的得分阈值；BIC-LR 得分必须大于该值才继续二分，0 表示只接受正收益分裂。
     'epsVar', 1e-8, ...  % 方差数值保护项；避免节点 SSE 极小时对数似然出现 log(0) 或数值不稳定。

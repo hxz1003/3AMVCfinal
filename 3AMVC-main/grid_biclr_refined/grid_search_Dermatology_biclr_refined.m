@@ -1,4 +1,4 @@
-clear;  % 清空当前 MATLAB 工作区变量，避免旧变量影响本次 Dermatology 精细搜索。
+  clear;  % 清空当前 MATLAB 工作区变量，避免旧变量影响本次 Dermatology 精细搜索。
 warning off;  % 关闭警告输出，减少长时间网格搜索时的命令行噪声。
 clc;  % 清空命令行窗口，方便只查看本次实验日志。
 
@@ -9,10 +9,10 @@ seed = 1;  % 固定随机种子；用于锚点缓存键和 KMeans 重复评价�
 rng(seed, 'twister');  % 初始化 MATLAB 随机数流，避免不同会话中的 KMeans 初始化差异。
 
 config = struct();  % 创建配置结构体，后续字段会传入 run_biclr_grid_search。
-config.betaList = [50 100 150 200 300];  % 200335 结果中 bestMean 落在 beta=100 的粗搜上界，向更强正则方向外扩。
-config.lambdaList = [1e2 3e2 1e3 3e3 1e4];  % 最优重复均值位于 lambda=1000 的粗搜上界，向 3000/10000 继续探测。
-config.lambdaBICList = [1 1.5 2 2.5 3];  % bestSummary/bestMean 均在 lambdaBIC=2 的粗搜上界，向更保守分裂方向细化。
-config.minNodeSizeList = [10 16 20 24 32];  % bestSummary/bestMean 均在 minNodeSize=20 的粗搜上界，保留 10 并向 32 外扩。
+config.betaList = [1 5 10 20 50];  % 0527 结果 bestMean beta=10 居中，向低侧 1/5 和高侧 20/50 小幅扩展。
+config.lambdaList = [1 5 10 50 100];  % 0527 结果 bestMean lambda=10 位于前轮下界，向 1/5 扩展以确认更低对齐强度。
+config.lambdaBICList = [1 1.5 2 2.5 3];  % 0527 结果 bestMean lambdaBIC=2 居中，保留原范围。
+config.minNodeSizeList = [10 15 20 25 30];  % 0527 结果 bestMean minNodeSize=20 居中，向两侧小幅扩展。
 config.anchorOptions = struct( ...  % BIC-LR 锚点生成的固定工程参数，和 lambdaBIC/minNodeSize 网格共同决定锚点。
     'tauSplit', 0, ...  % 接受分裂的得分阈值；BIC-LR 得分必须大于该值才继续二分，0 表示只接受正收益分裂。
     'epsVar', 1e-8, ...  % 方差数值保护项；避免节点 SSE 极小时对数似然出现 log(0) 或数值不稳定。
@@ -43,10 +43,10 @@ bestMeanMeanMetrics = results.bestMean.evalMeanMetrics;  % 读取“平均 ACC�
 bestMeanStdMetrics = results.bestMean.evalStdMetrics;  % 读取“平均 ACC”选优结果的重复评价标准差。
 
 fprintf('Dermatology 精细搜索完成。固定随机种子=%d。\n', seed);
-fprintf(['粗搜参考 bestMean/bestUpper：beta=100，lambda=1000，lambdaBIC=2，minNodeSize=20，' ...
-    'ACC=0.8375±0.0552，NMI=0.7652，summaryACC=0.9246。\n']);
-fprintf(['粗搜参考 bestSummary：beta=10，lambda=1000，lambdaBIC=2，minNodeSize=20，' ...
-    'summaryACC=0.9302，ACC=0.7910±0.0758。\n']);
+fprintf(['0527 参考 bestMean/bestSummary：beta=10，lambda=10，lambdaBIC=2，minNodeSize=20，' ...
+    'ACC=0.9008±0.0014，NMI=0.8292。\n']);
+fprintf(['0527 参考 bestUpper：beta=1，lambda=10，lambdaBIC=0.5，minNodeSize=5，' ...
+    'ACC=0.8478±0.0681。\n']);
 fprintf(['按 ACC 均值+标准差最高：beta=%g，lambda=%g，lambdaBIC=%g，minNodeSize=%d，' ...
     'ACC=%.4f±%.4f，NMI=%.4f±%.4f，AR=%.4f±%.4f，summaryACC=%.4f\n'], ...
     results.bestUpper.beta, results.bestUpper.lambda, results.bestUpper.lambdaBIC, ...
