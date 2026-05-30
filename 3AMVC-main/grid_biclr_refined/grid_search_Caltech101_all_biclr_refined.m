@@ -1,4 +1,4 @@
-clear;  % 清空当前 MATLAB 工作区变量，避免旧变量影响本次 Caltech101-all 精细搜索。
+ clear;  % 清空当前 MATLAB 工作区变量，避免旧变量影响本次 Caltech101-all 精细搜索。
 warning off;  % 关闭警告输出，减少长时间网格搜索时的命令行噪声。
 clc;  % 清空命令行窗口，方便只查看本次实验日志。
 

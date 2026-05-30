@@ -4,9 +4,12 @@
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{bm}
 \usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 \usepackage{graphicx}
+\usepackage{xcolor}
 \usepackage{hyperref}
 \usepackage{cleveref}
 \usepackage{mathtools}
@@ -15,28 +18,40 @@
 \usepackage{multirow}
 \geometry{margin=2.5cm}
 
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black
+}
+
 % ==================== 定理环境 ====================
-\newtheorem{theorem}{Theorem}[section]
-\newtheorem{lemma}[theorem]{Lemma}
-\newtheorem{proposition}[theorem]{Proposition}
-\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{theorem}{定理}[section]
+\newtheorem{lemma}[theorem]{引理}
+\newtheorem{proposition}[theorem]{命题}
+\newtheorem{corollary}[theorem]{推论}
 \theoremstyle{definition}
-\newtheorem{definition}[theorem]{Definition}
-\newtheorem{remark}[theorem]{Remark}
+\newtheorem{definition}[theorem]{定义}
+\newtheorem{remark}[theorem]{说明}
+\renewcommand{\proofname}{证明}
 
 % ==================== 简写 ====================
 \newcommand{\R}{\mathbb{R}}
-\newcommand{\E}{\mathbb{E}}
-\newcommand{\tr}{\mathrm{tr}}
-\newcommand{\diag}{\mathrm{diag}}
+\newcommand{\tr}{\operatorname{Tr}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\rank}{\operatorname{rank}}
 \newcommand{\argmin}{\operatorname*{arg\,min}}
 \newcommand{\argmax}{\operatorname*{arg\,max}}
+\newcommand{\TopL}{\operatorname{TopL}}
 \newcommand{\1}{\mathbf{1}}
+\newcommand{\T}{\mathsf{T}}
 \newcommand{\norm}[1]{\left\|#1\right\|}
-\newcommand{\frobenius}[1]{\left\|#1\right\|_{\mathrm{F}}}
-\newcommand{\inner}[2]{\left\langle #1, #2 \right\rangle}
+\newcommand{\fro}[1]{\left\|#1\right\|_{\mathrm{F}}}
+\newcommand{\inner}[2]{\left\langle #1,#2 \right\rangle}
+\newcommand{\BIC}{\mathrm{BIC}}
+\newcommand{\SSE}{\mathrm{SSE}}
 
-\title{BIC-LR 3AMVC: Bayesian Information Criterion Regularized\\Likelihood Ratio Test for Adaptive Anchor Learning\\in Multi-View Clustering\\[0.5em]\large Methodology}
+\title{BIC-LR 3AMVC：基于 BIC 正则化似然比的\\自适应锚点多视图聚类方法}
 \author{}
 \date{}
 
@@ -46,814 +61,1012 @@
 \newpage
 
 % ==================================================================
-\section{符号总表}
+\section{符号体系与记号约定}
 \label{sec:notation}
 
-\Cref{tab:notation} 列出本文使用的主要符号。
+本文在正式公式中沿用原始 3AMVC 论文的主记号：样本矩阵按行存放，锚图为样本--锚点关系矩阵。第 \(v\) 个视图的原始样本矩阵写为
+\begin{equation}
+  X^{(v)}=[x_1^{(v)},\ldots,x_n^{(v)}]^\T\in\R^{n\times d_v},
+\end{equation}
+其中 \(x_i^{(v)}\in\R^{d_v}\) 为第 \(i\) 个样本在第 \(v\) 个视图中的特征向量。锚图
+\(Z^{(v)}\in\R^{n\times m_v}\) 的第 \(i\) 行是样本 \(x_i^{(v)}\) 到 \(m_v\) 个锚点的非负分配，满足
+\begin{equation}
+  Z^{(v)}\ge 0,\qquad Z^{(v)}\1_{m_v}=\1_n .
+  \label{eq:row_stochastic_z}
+\end{equation}
+锚点中心矩阵与锚点基矩阵均按行表示锚点：
+\begin{equation}
+  \Theta^{(v)}=
+  \begin{bmatrix}
+    (\theta_1^{(v)})^\T\\[-0.2em]
+    \cdots\\[-0.2em]
+    (\theta_{m_v}^{(v)})^\T
+  \end{bmatrix}\in\R^{m_v\times d_v},\qquad
+  A^{(v)}\in\R^{m_v\times d_v}.
+\end{equation}
+因此视图内锚图重构项应写为 \(X^{(v)}-Z^{(v)}A^{(v)}\)，而不是
+\(X^{(v)}-A^{(v)}Z^{(v)}\)。当前 MATLAB 实现为了矩阵乘法便利，在主优化阶段使用转置存储：
+\(\widetilde X^{(v)}=(X^{(v)})^\T\in\R^{d_v\times n}\)、
+\(\widetilde Z^{(v)}=(Z^{(v)})^\T\in\R^{m_v\times n}\)、
+\(\widetilde A^{(v)}=(A^{(v)})^\T\in\R^{d_v\times m_v}\)，并计算
+\(\widetilde X^{(v)}-\widetilde A^{(v)}\widetilde Z^{(v)}\)。该实现方向与本文公式完全等价。
 
-\begin{table}[htbp]
-\centering
-\caption{符号总表}
-\label{tab:notation}
-\begin{tabular}{@{}cl@{}}
+\begin{longtable}{>{\centering\arraybackslash}p{0.22\textwidth}p{0.68\textwidth}}
+\caption{主要符号及含义。}
+\label{tab:notation}\\
 \toprule
-\textbf{符号} & \textbf{含义} \\
+\textbf{符号} & \textbf{含义}\\
 \midrule
-$n$ & 总样本数 \\
-$d$ & 特征维度（全文无歧义时省略视图下标） \\
-$d_v$ & 第 $v$ 个视图的特征维度 \\
-$V$ & 视图总数 \\
-$k$ & 聚类数 \\
-$m_v$ & 第 $v$ 个视图的锚点数 \\
-$\bm{X}^{(v)} \in \R^{n \times d_v}$ & 第 $v$ 个视图的样本矩阵，每行一个样本 \\
-$\bm{\Theta}^{(v)} \in \R^{m_v \times d_v}$ & 第 $v$ 个视图的锚点中心矩阵 \\
-$\bm{Z}^{(v)} \in \R^{m_v \times n}$ & 第 $v$ 个视图的锚图（列归一化） \\
-$\bm{A}^{(v)} \in \R^{d_v \times m_v}$ & 第 $v$ 个视图的投影矩阵 \\
-$\bm{G}^{(v)} = \bm{\Theta}^{(v)}{\bm{\Theta}^{(v)}}^{\!\top}$ & 锚点结构图 \\
-$\bm{K} = \bm{Z}^{(b)}{\bm{Z}^{(v)}}^{\!\top}$ & 跨视图锚图相似矩阵 \\
-$\bm{P}_v \in \R^{m_b \times m_v}$ & 第 $v$ 个视图到基准视图 $b$ 的匹配矩阵 \\
-$\bm{S} \in \R^{m_b \times n}$ & 融合锚图 \\
-$\bm{U} \in \R^{n \times k}$ & 谱嵌入矩阵 \\
-$\beta$ & 锚图 Frobenius 正则化系数 \\
-$\lambda$ & 对齐结构项权重 \\
-$\lambda_{\mathrm{BIC}}$ & BIC 惩罚系数 \\
-$n_{\min}$ & 子节点最小样本数 \\
-$\tau_{\mathrm{split}}$ & 分裂接受阈值 \\
-$\varepsilon$ & 方差数值保护项 \\
-$W_0, W_1, W_2$ & 簇内平方误差（SSE） \\
-$\sigma^2$ & 球形高斯方差 \\
-$\mathcal{L}_0, \mathcal{L}_1$ & 单簇/双簇模型对数似然 \\
+\endfirsthead
+\toprule
+\textbf{符号} & \textbf{含义}\\
+\midrule
+\endhead
 \bottomrule
-\end{tabular}
-\end{table}
+\endfoot
+\(n\) & 样本数。\\
+\(V\) & 视图数。\\
+\(c\) & 聚类类别数。\\
+\(d_v\) & 第 \(v\) 个视图的特征维度。\\
+\(m_v\) & 第 \(v\) 个视图由 BIC-LR 递归二分得到的锚点数。\\
+\(X^{(v)}\in\R^{n\times d_v}\) & 第 \(v\) 个视图的样本矩阵，每行一个样本。\\
+\(\Theta^{(v)}\in\R^{m_v\times d_v}\) & 第 \(v\) 个视图的锚点中心矩阵，每一行是一个叶节点子簇均值。\\
+\(A^{(v)}\in\R^{m_v\times d_v}\) & 第 \(v\) 个视图的锚点基矩阵；实现中以 \((A^{(v)})^\T\) 存储。\\
+\(Z^{(v)}\in\R^{n\times m_v}\) & 第 \(v\) 个视图的锚图，行非负且行和为 \(1\)。\\
+\(\widetilde X^{(v)},\widetilde Z^{(v)},\widetilde A^{(v)}\) & 实现中的转置存储，维度分别为 \(d_v\times n\)、\(m_v\times n\)、\(d_v\times m_v\)。\\
+\(b\) & 基准视图编号。\\
+\(G^{(v)}=(Z^{(v)})^\T Z^{(v)}\in\R^{m_v\times m_v}\) & 当前实现用于对齐的锚点内部结构图，表示同一视图内锚点响应模式的共现关系。\\
+\(H_\Theta^{(v)}\in\R^{m_v\times m_v}\) & 可选的锚点中心几何图，通常由 \(\Theta^{(v)}\) 的距离或相似度构造；当前主线对齐实现不使用该矩阵。\\
+\(C^{(v)}=(Z^{(b)})^\T Z^{(v)}\in\R^{m_b\times m_v}\) & 基准视图与第 \(v\) 个视图的跨视图锚图响应相似矩阵，也可记作 \(K^{(v)}\)。\\
+\(P^{(v)}\in\R^{m_b\times m_v}\) & PFPA/DSPFP 产生的连续或硬化锚点对应矩阵，在实现方向下将第 \(v\) 个视图锚图映射到基准锚点空间。\\
+\(T^{(v)}\in\R^{m_b\times m_v}\) & 最终用于融合的软 Top-\(L\) 锚点传输矩阵。\\
+\(S\in\R^{n\times m_b}\) & 等权融合后的统一锚图；实现中以 \(S^\T\in\R^{m_b\times n}\) 存储。\\
+\(\beta\) & 锚图学习中的 Frobenius 正则化系数。\\
+\(\lambda\) & 跨视图结构对应项权重。\\
+\(\lambda_{\BIC}\) & BIC 复杂度惩罚系数。\\
+\(n_{\min}\) & 递归二分时候选子节点的最小样本数。\\
+\(\tau_{\mathrm{split}}\) & 接受分裂的 BIC-LR 得分阈值，当前默认固定为 \(0\)。\\
+\(W_0,W_1,W_2\) & 单节点或两个子节点的簇内平方误差。\\
+\(\ell_0,\ell_1\) & \(H_0\) 与 \(H_1\) 下的对数似然。\\
+\end{longtable}
 
+\begin{remark}[关于 \(G\)、\(C/K\) 与 \(\Theta\) 的区分]
+本文不把 \((Z^{(b)})^\T Z^{(v)}\) 称为结构图。该矩阵衡量两个视图锚点在全部样本上的响应相似性，记为 \(C^{(v)}\) 或 \(K^{(v)}\)。结构图 \(G^{(v)}\) 只描述同一视图内部锚点之间的关系。当前实现与原 3AMVC 对齐模块一致，使用锚图响应诱导的 \(G^{(v)}=(Z^{(v)})^\T Z^{(v)}\)，而不是 \(\Theta^{(v)}(\Theta^{(v)})^\T\)。若后续改为由锚点中心几何距离构造结构图，应另记为 \(H_\Theta^{(v)}\)，避免与本文的 \(G^{(v)}\) 混用。
+\end{remark}
+
+\subsection{锚点中心矩阵的来源}
+\label{subsec:theta_origin}
+
+\(\Theta^{(v)}\) 不是自由优化得到的任意矩阵。对第 \(v\) 个视图，BIC-LR 从整视图样本集合开始递归二分，最终得到 \(m_v\) 个叶节点
+\(\mathcal{L}^{(v)}_1,\ldots,\mathcal{L}^{(v)}_{m_v}\)。每个叶节点的样本均值定义为一个锚点：
+\begin{equation}
+  \theta_r^{(v)}=\frac{1}{|\mathcal{L}_r^{(v)}|}
+  \sum_{i\in\mathcal{L}_r^{(v)}}x_i^{(v)},\qquad r=1,\ldots,m_v .
+  \label{eq:theta_leaf_mean}
+\end{equation}
+这些叶节点中心按行堆叠后形成 \(\Theta^{(v)}\)。由于每个视图的数据分布、噪声水平和局部结构不同，递归停止位置也可能不同，因此不同视图自然得到不同的 \(m_v\)。这正是异构锚点数设定的来源。
+
+更具体地说，叶节点不是预先给定的锚点，也不是单个样本点。递归过程的根节点是当前视图的全部样本集合；每当某个候选二分的 BIC-LR 得分超过分裂阈值时，一个父节点被划分为两个子节点。随后每个子节点继续接受同样的统计判别。若某个节点由于最优 BIC-LR 得分不足、样本数不足、达到锚点数安全上限，或主方向退化等停止条件而不再继续分裂，则该节点成为叶节点。因此，一个叶节点应理解为递归二分后保留下来的局部样本子集，而不是外部指定的代表点。
+
+每个叶节点对应一个最终锚点，其锚点中心由该叶节点内部所有样本的均值给出。若第 \(v\) 个视图最终得到 \(m_v\) 个叶节点，则由式 \eqref{eq:theta_leaf_mean} 得到 \(m_v\) 个锚点，并按行组成
+\[
+  \Theta^{(v)}
+  =
+  [\theta_1^{(v)},\ldots,\theta_{m_v}^{(v)}]^\T
+  \in\R^{m_v\times d_v}.
+\]
+这说明锚点不是从原始样本中任意挑选的，而是由递归二分形成的局部数据代表。
+
+\(\Theta^{(v)}\) 的作用是把所有叶节点中心组织为统一的锚点中心矩阵。后续锚图构建需要以这些中心或由其初始化得到的锚点基矩阵作为样本表示的参照，从而学习
+\(Z^{(v)}\in\R^{n\times m_v}\)。跨视图对齐阶段虽然主要使用锚图响应诱导的
+\(C^{(v)}\) 与 \(G^{(v)}\)，但这些响应关系仍由前一阶段的锚点中心及其锚图学习结果决定。因此，
+\(\Theta^{(v)}\) 是连接“自适应锚点选择”与“锚图构建/跨视图对齐”的中间变量。
 
 % ==================================================================
-\section{问题形式化}
-\label{sec:problem}
-
-\subsection{多视图数据定义}
-
-设共有 $n$ 个样本，分布在 $V$ 个视图上。第 $v$ 个视图的样本矩阵为
-\begin{equation}
-\label{eq:data}
-\bm{X}^{(v)} = \bigl[\bm{x}_1^{(v)},\;\bm{x}_2^{(v)},\;\dots,\;\bm{x}_n^{(v)}\bigr]^\top \in \R^{n \times d_v},
-\end{equation}
-其中 $\bm{x}_i^{(v)} \in \R^{d_v}$ 为第 $i$ 个样本在第 $v$ 个视图下的特征向量。
-
-\subsection{优化目标总览}
-
-本方法的统一优化目标为
-\begin{equation}
-\label{eq:overall}
-\min_{\{\bm{\Theta}^{(v)},\bm{Z}^{(v)},\bm{A}^{(v)}\}_{v=1}^V,\,\bm{P}_v}
-\sum_{v=1}^V \Bigl[\frobenius{\bm{X}^{(v)} - \bm{A}^{(v)}\bm{Z}^{(v)}}^2 + \beta\frobenius{\bm{Z}^{(v)}}^2\Bigr]
-+ \lambda \sum_{v \neq b} \frobenius{\bm{G}^{(b)} - \bm{P}_v \bm{G}^{(v)} \bm{P}_v^\top}^2,
-\end{equation}
-\begin{equation}
-\label{eq:constraints}
-\text{s.t.}\quad \bm{Z}^{(v)} \geq 0,\quad \bm{Z}^{(v)}\1_n = \1_{m_v},\quad \forall\,v=1,\dots,V,
-\end{equation}
-其中 $\bm{G}^{(v)} = \bm{\Theta}^{(v)}{\bm{\Theta}^{(v)}}^{\!\top}$ 为第 $v$ 个视图的锚点结构图，$b$ 为基准视图。
-
-
-% ==================================================================
-\section{三阶段框架总览}
+\section{方法框架与优化目标拆分}
 \label{sec:framework}
 
-本方法遵循以下三阶段流程：
+本文方法保留 3AMVC 的“单视图锚图学习--跨视图锚点对齐--等权融合--谱嵌入”主流程，仅将原 HBNC 的停止准则替换为 BIC 正则化似然比检验。为避免将不同阶段混写成一个难以解释的大目标，本文将目标拆为三个层次。
 
-\begin{enumerate}[leftmargin=2em]
-\item \textbf{自适应锚点选择}（\cref{sec:biclr}）：对每个视图 $v$ 独立执行 BIC 正则化似然比检验的递归二分，得到视图特定锚点集合 $\bm{\Theta}^{(v)} \in \R^{m_v \times d_v}$，其中 $m_v$ 由数据驱动自动确定。
-\item \textbf{锚图构建与跨视图对齐融合}（\cref{sec:anchor_graph,sec:alignment}）：学习每个视图的锚图 $\bm{Z}^{(v)}$，选择基准视图 $b$，将非基准视图的锚图对齐到基准视图锚点空间，执行等权融合得到 $\bm{S}$。
-\item \textbf{谱嵌入与聚类}（\cref{sec:spectral}）：对融合锚图 $\bm{S}$ 执行 SVD，取前 $k$ 个左奇异向量作为嵌入 $\bm{U}$，对 $\bm{U}$ 的行向量执行 KMeans 得到最终聚类标签。
-\end{enumerate}
+\subsection{单视图锚图构建目标}
+\label{subsec:anchor_objective}
 
-各阶段的数据流为：
-\begin{equation*}
-\{\bm{X}^{(v)}\}_{v=1}^V
-\xrightarrow{\text{Stage 1}} \{\bm{\Theta}^{(v)}, m_v\}_{v=1}^V
-\xrightarrow{\text{Stage 2}} \bm{S} \in \R^{m_b \times n}
-\xrightarrow{\text{SVD}} \bm{U} \in \R^{n \times k}
-\xrightarrow{\text{KMeans}} \hat{\bm{y}} \in \{1,\dots,k\}^n.
-\end{equation*}
+给定第 \(v\) 个视图的锚点中心 \(\Theta^{(v)}\)，锚图学习阶段求解样本如何由锚点空间表示。沿用原 3AMVC 的行样本记号，其目标为
+\begin{equation}
+  \min_{A^{(v)},Z^{(v)}}
+  \fro{X^{(v)}-Z^{(v)}A^{(v)}}^2+
+  \beta\fro{Z^{(v)}}^2,
+  \quad
+  \mathrm{s.t.}\quad
+  Z^{(v)}\ge 0,\quad Z^{(v)}\1_{m_v}=\1_n .
+  \label{eq:single_view_anchor_objective}
+\end{equation}
+其中 \(Z^{(v)}_{i:}\) 是第 \(i\) 个样本在该视图中的锚点分配向量。实现中使用转置等价形式
+\begin{equation}
+  \min_{\widetilde A^{(v)},\widetilde Z^{(v)}}
+  \fro{\widetilde X^{(v)}-\widetilde A^{(v)}\widetilde Z^{(v)}}^2+
+  \beta\fro{\widetilde Z^{(v)}}^2,
+  \quad
+  \widetilde Z^{(v)}\ge0,\quad
+  \1_{m_v}^\T \widetilde Z^{(v)}=\1_n^\T .
+  \label{eq:implementation_anchor_objective}
+\end{equation}
+式 \eqref{eq:single_view_anchor_objective} 与式 \eqref{eq:implementation_anchor_objective} 仅差一个整体转置。
 
+\subsection{跨视图对齐目标}
+\label{subsec:alignment_objective}
+
+单视图锚图学习完成后，以基准视图 \(b\) 的锚点空间作为公共空间。对每个非基准视图 \(v\ne b\)，需要学习一个锚点传输矩阵，将 \(Z^{(v)}\) 映射到 \(m_b\) 维基准锚点空间。令
+\begin{equation}
+  C^{(v)}=(Z^{(b)})^\T Z^{(v)},\qquad
+  G^{(b)}=(Z^{(b)})^\T Z^{(b)},\qquad
+  G^{(v)}=(Z^{(v)})^\T Z^{(v)}.
+  \label{eq:alignment_matrices}
+\end{equation}
+其中，\(Z^{(b)}\in\R^{n\times m_b}\) 是基准视图的锚图，
+\(Z^{(v)}\in\R^{n\times m_v}\) 是第 \(v\) 个非基准视图的锚图。
+\(C^{(v)}\in\R^{m_b\times m_v}\) 的第 \((p,q)\) 个元素为
+\((Z^{(b)}_{:p})^\T Z^{(v)}_{:q}\)，表示基准视图第 \(p\) 个锚点与第
+\(v\) 个视图第 \(q\) 个锚点在全部样本上的响应相似度。该矩阵不是结构图，因为它连接的是两个不同视图的锚点响应。相反，
+\(G^{(b)}\in\R^{m_b\times m_b}\) 与 \(G^{(v)}\in\R^{m_v\times m_v}\) 分别描述同一视图内部锚点之间的响应共现结构。
+
+在实现方向下令 \(P^{(v)}\in\R^{m_b\times m_v}\)，对应到行样本公式时使用右乘 \((P^{(v)})^\T\)。对齐的最大化目标写为
+\begin{equation}
+  \max_{P^{(v)}}\
+  \inner{C^{(v)}}{P^{(v)}}+
+  \lambda\,\tr\!\left(G^{(b)}P^{(v)}G^{(v)}(P^{(v)})^\T\right).
+  \label{eq:pfpa_max_objective}
+\end{equation}
+第一项 \(\inner{C^{(v)}}{P^{(v)}}\) 是响应对应项，鼓励响应模式相似的跨视图锚点获得更高匹配权重；第二项
+\(\tr(G^{(b)}P^{(v)}G^{(v)}(P^{(v)})^\T)\) 是结构对应项，鼓励第 \(v\) 个视图的锚点内部结构经过 \(P^{(v)}\) 映射后与基准视图结构一致。因此，对齐目标同时考虑单个锚点响应是否相似，以及锚点之间的整体关系是否一致。
+
+响应对应项也可以从重构误差角度理解。若希望第 \(v\) 个视图映射后的锚图接近基准锚图，可考虑
+\[
+  \fro{Z^{(b)}-Z^{(v)}(P^{(v)})^\T}^2 .
+\]
+展开得
+\[
+  \fro{Z^{(b)}}^2
+  +\fro{Z^{(v)}(P^{(v)})^\T}^2
+  -2\tr\!\left((Z^{(b)})^\T Z^{(v)}(P^{(v)})^\T\right).
+\]
+其中第三项为
+\[
+  \tr\!\left(C^{(v)}(P^{(v)})^\T\right)
+  =
+  \inner{C^{(v)}}{P^{(v)}} .
+\]
+在适当归一化或投影约束使范数项变化受限时，最小化响应误差的核心相似度部分等价于最大化 \(\inner{C^{(v)}}{P^{(v)}}\)。类似地，结构误差可写为
+\[
+  \fro{G^{(b)}-P^{(v)}G^{(v)}(P^{(v)})^\T}^2,
+\]
+它刻画非基准视图内部结构映射到基准锚点空间后的偏差。由于 \(G^{(b)}\) 与 \(G^{(v)}\) 均为对称半正定的锚点响应结构，展开后与
+\(\tr(G^{(b)}P^{(v)}G^{(v)}(P^{(v)})^\T)\) 对应的交叉项正是结构相似度项。
+
+在硬匹配或置换匹配设定下，\(P^{(v)}\) 常被约束为 \(0\)-\(1\) 矩阵；当
+\(m_b=m_v\) 且要求一一对应时，它可以近似理解为置换矩阵。当前方法允许 \(m_b\ne m_v\)，此时 \(P^{(v)}\) 不能再被严格解释为置换矩阵。本文将其解释为连续软匹配矩阵或传输矩阵的中间变量：投影固定点过程产生非负连续矩阵，并通过补方阵、行列归一化和截取操作近似控制匹配质量分布。非负截断保证匹配权重具有可解释的非负意义，双随机归一化抑制少数锚点吸收过多质量。最终融合时不直接依赖硬化后的 \(P^{(v)}\)，而是进一步构造局部稀疏的软传输矩阵 \(T^{(v)}\)。
+
+\subsection{等权融合与谱聚类}
+\label{subsec:fusion_overview}
+
+最终使用软 Top-\(L\) 得到的传输矩阵 \(T^{(v)}\) 替代硬化矩阵 \(P^{(v)}\)，并采用等权融合：
+\begin{equation}
+  S=
+  \frac{1}{V}\left(
+    Z^{(b)}+\sum_{v\ne b}Z^{(v)}(T^{(v)})^\T
+  \right)\in\R^{n\times m_b}.
+  \label{eq:fusion_row_notation}
+\end{equation}
+其中，\(T^{(v)}\in\R^{m_b\times m_v}\) 将第 \(v\) 个视图的锚图响应映射到基准锚点空间，故
+\(Z^{(v)}(T^{(v)})^\T\in\R^{n\times m_b}\) 与 \(Z^{(b)}\) 具有统一维度。\(T^{(v)}\) 不是严格置换矩阵，而是局部稀疏的软传输矩阵。融合后对 \(S\) 的每一行重新归一化到概率单纯形，然后对 \(S\) 进行经济型 SVD 并取前 \(c\) 维样本嵌入执行 KMeans。本文不引入 \(\rho\)、\(\tau_S\) 或质量加权融合参数。
 
 % ==================================================================
-\section{自适应锚点选择：BIC 正则化似然比检验}
-\label{sec:biclr}
+\section{BIC-LR 自适应锚点选择的统计模型}
+\label{sec:biclr_model}
 
-\subsection{建模动机}
+\subsection{球形高斯假设的来源与作用}
+\label{subsec:gaussian_motivation}
 
-传统多视图聚类方法通常预设锚点数 $m$，导致额外调参开销，且不同视图强制使用相同锚点数会限制单视图表征能力。本模块的核心思想是：将锚点选择建模为递归二分问题，对每个候选划分执行 BIC 正则化似然比检验，仅当双簇模型在经过复杂度惩罚后仍显著优于单簇模型时才接受分裂。
+BIC-LR 的模型选择思想可回溯到 Schwarz 的 BIC 准则：在比较不同复杂度的统计模型时，用对数似然衡量拟合能力，用参数维数乘以 \(\log n\) 的惩罚抑制过度复杂模型 \cite{schwarz1978_bic}。在聚类中，X-means 使用 BIC 评价候选分裂并估计簇数 \cite{pelleg2000_xmeans}，G-means 则从高斯性检验角度判断中心是否应继续拆分 \cite{hamerly2003_gmeans}。本文的 BIC-LR 与这些思想一致，但服务对象是 3AMVC 的锚点选择：每个递归节点只判断“一个叶节点是否应拆成两个叶节点”。
 
-\subsection{\texorpdfstring{单簇模型（零假设 $H_0$）}{单簇模型（零假设H0）}}
-\label{subsec:single_cluster}
+使用球形高斯不是声称真实多视图数据严格服从球形高斯，而是为了得到一个可计算、可解释且与 \(k\)-means 型 SSE 一致的局部分裂准则。对球形高斯，负对数似然与簇内平方误差直接相关；因此“继续分裂”可以转化为“增加一个子簇后得到的似然增益，是否足以抵消新增参数带来的 BIC 惩罚”。
 
-设当前节点 $C$ 包含 $n_C$ 个 $d$ 维样本，记样本矩阵为 $\bm{X}_C \in \R^{n_C \times d}$。
+BIC 惩罚项的形式来自模型边际似然的渐近近似。更复杂的模型拥有更多自由参数，因此其最大似然通常不会低于简单模型；若只比较对数似然，双簇模型会天然偏向被选择。BIC 在对数似然上减去与 \(p\log n\) 成正比的复杂度惩罚，其中 \(p\) 为模型自由参数个数，\(n\) 为当前用于模型选择的样本数。对于当前节点分裂问题，BIC-LR 判断的是：备择模型 \(H_1\) 相对零假设模型 \(H_0\) 的似然增益，是否足以抵消新增均值、方差和混合权重自由度带来的复杂度惩罚。
 
-\begin{definition}[单簇球形高斯模型]
-零假设 $H_0$ 假设节点 $C$ 中的样本由单一球形高斯分布生成：
+本文没有直接采用 G-means。G-means 的主要思想是先尝试将一个簇分成两个，再沿候选中心方向投影，并使用一维正态性检验判断该簇是否仍可看作高斯。本文与 G-means 的共同点在于都把“是否继续分裂”视为统计判别问题；区别在于本文采用 BIC 正则化似然比作为模型选择准则，而不是对一维投影样本直接做正态性检验。
+
+这里也不把 \(2(\ell_1-\ell_0)\) 解释为传统显著性检验统计量。原因是候选切分点通过投影扫描从数据中选择，而不是预先固定的假设；同一节点内会枚举多个候选切分点，存在选择偏差与多重比较问题；双簇模型还包含混合权重、边界条件和潜在不可辨识性。因而标准似然比检验所依赖的卡方渐近分布未必能直接使用。本文把 BIC-LR 作为局部模型选择准则，而不是严格的显著性检验。
+
+\subsection{\texorpdfstring{单簇模型 \(H_0\) 的似然与 MLE}{单簇模型 H0 的似然与 MLE}}
+\label{subsec:h0_derivation}
+
+设当前节点 \(C\) 包含 \(n_C\) 个 \(d\) 维样本。零假设为
 \begin{equation}
-\label{eq:H0}
-H_0:\quad \bm{x}_i \sim \mathcal{N}(\bm{\mu}_0,\,\sigma_0^2 \bm{I}_d),\quad i \in C,
+  H_0:\quad x_i\sim\mathcal{N}(\mu_0,\sigma_0^2 I_d),\qquad i\in C .
+  \label{eq:h0_model}
 \end{equation}
-其中均值和方差的极大似然估计为
-\begin{align}
-\bm{\mu}_0 &= \frac{1}{n_C}\sum_{i \in C}\bm{x}_i, \label{eq:mu0}\\
-\sigma_0^2 &= \frac{W_0}{n_C \cdot d} + \varepsilon, \label{eq:sigma0}
-\end{align}
-其中 $W_0$ 为簇内平方误差：
+给定参数 \((\mu_0,\sigma_0^2)\) 后，假设节点内样本条件独立同分布，因此联合似然可以写成各样本密度的乘积：
 \begin{equation}
-\label{eq:W0}
-W_0 = \sum_{i \in C}\norm{\bm{x}_i - \bm{\mu}_0}_2^2.
+  p(X_C\mid \mu_0,\sigma_0^2,H_0)
+  =\prod_{i\in C}p(x_i\mid \mu_0,\sigma_0^2).
+  \label{eq:h0_independence}
 \end{equation}
-\end{definition}
-
-\begin{proposition}[单簇对数似然]
-\label{prop:logL0}
-在模型 $H_0$ 下，节点 $C$ 的极大对数似然为
+单个样本的球形高斯密度为
 \begin{equation}
-\label{eq:logL0}
-\mathcal{L}_0 = -\frac{n_C d}{2}\ln(2\pi\sigma_0^2) - \frac{W_0}{2\sigma_0^2}.
+  p(x_i\mid\mu_0,\sigma_0^2)=
+  (2\pi\sigma_0^2)^{-d/2}
+  \exp\!\left[-\frac{\norm{x_i-\mu_0}_2^2}{2\sigma_0^2}\right].
+  \label{eq:h0_density}
 \end{equation}
-\end{proposition}
-
-\begin{proof}
-球形高斯 $\mathcal{N}(\bm{\mu},\sigma^2\bm{I}_d)$ 的概率密度为
-\begin{equation*}
-p(\bm{x}) = \frac{1}{(2\pi\sigma^2)^{d/2}}\exp\!\Bigl(-\frac{\norm{\bm{x}-\bm{\mu}}_2^2}{2\sigma^2}\Bigr).
-\end{equation*}
-对数似然为
-\begin{equation*}
-\ell = \sum_{i \in C}\ln p(\bm{x}_i)
-= -\frac{n_C d}{2}\ln(2\pi\sigma^2) - \frac{1}{2\sigma^2}\sum_{i \in C}\norm{\bm{x}_i-\bm{\mu}}_2^2.
-\end{equation*}
-在 $H_0$ 下，MLE 方差为 $\hat{\sigma}_0^2 = W_0/(n_C d)$。当引入数值保护项 $\varepsilon > 0$ 时，$\sigma_0^2 = W_0/(n_C d) + \varepsilon$，此时 $\sigma_0^2$ 不再是严格 MLE，因此不能使用 $+n_C d/2$ 的简化形式，必须保留完整残差项 $W_0/(2\sigma_0^2)$。
-\end{proof}
-
-\begin{remark}[SSE 的高效计算]
-\label{rem:sse}
-$W_0$ 可通过一阶和二阶统计量高效计算，避免显式循环：
+由此得到完整似然函数
 \begin{equation}
-\label{eq:sse_fast}
-W_0 = \sum_{i\in C}\norm{\bm{x}_i}_2^2 - \frac{1}{n_C}\norm{\sum_{i\in C}\bm{x}_i}_2^2
-= \tr(\bm{X}_C^\top \bm{X}_C) - \frac{1}{n_C}\norm{\1^\top \bm{X}_C}_2^2.
+  L_0(\mu_0,\sigma_0^2)=
+  \prod_{i\in C}
+  (2\pi\sigma_0^2)^{-d/2}
+  \exp\!\left[-\frac{\norm{x_i-\mu_0}_2^2}{2\sigma_0^2}\right],
+  \label{eq:h0_likelihood}
 \end{equation}
-时间复杂度为 $O(n_C d)$。
-\end{remark}
-
-\subsection{\texorpdfstring{双簇模型（备择假设 $H_1$）}{双簇模型（备择假设H1）}}
-\label{subsec:double_cluster}
-
-\begin{definition}[双簇共享方差球形高斯模型]
-备择假设 $H_1$ 假设节点 $C$ 被划分为两个子集 $C_1, C_2$，各自服从球形高斯，共享方差：
+以及对数似然
 \begin{equation}
-\label{eq:H1}
-H_1:\quad \bm{x}_i \sim
-\begin{cases}
-\pi_1\,\mathcal{N}(\bm{\mu}_1,\,\sigma_{12}^2\bm{I}_d), & i \in C_1,\\
-\pi_2\,\mathcal{N}(\bm{\mu}_2,\,\sigma_{12}^2\bm{I}_d), & i \in C_2,
-\end{cases}
+  \ell_0(\mu_0,\sigma_0^2)=
+  -\frac{n_C d}{2}\log(2\pi\sigma_0^2)
+  -\frac{1}{2\sigma_0^2}\sum_{i\in C}\norm{x_i-\mu_0}_2^2 .
+  \label{eq:h0_loglik}
 \end{equation}
-其中混合权重 $\pi_j = n_j / n_C$，$n_j = |C_j|$，子簇均值为
-\begin{equation}
-\label{eq:mu12}
-\bm{\mu}_j = \frac{1}{n_j}\sum_{i \in C_j}\bm{x}_i,\quad j=1,2,
-\end{equation}
-共享方差为
-\begin{equation}
-\label{eq:sigma12}
-\sigma_{12}^2 = \frac{W_1 + W_2}{n_C \cdot d} + \varepsilon,
-\end{equation}
-其中 $W_j = \sum_{i \in C_j}\norm{\bm{x}_i - \bm{\mu}_j}_2^2$。
-\end{definition}
 
-\begin{proposition}[双簇对数似然]
-\label{prop:logL1}
-在模型 $H_1$ 下，给定划分 $C = C_1 \cup C_2$，极大对数似然为
+\begin{proposition}[单簇模型的极大似然估计]
+\label{prop:h0_mle}
+在 \(H_0\) 下，
 \begin{equation}
-\label{eq:logL1}
-\mathcal{L}_1 = n_1\ln\pi_1 + n_2\ln\pi_2 - \frac{n_C d}{2}\ln(2\pi\sigma_{12}^2) - \frac{W_1 + W_2}{2\sigma_{12}^2}.
+  \widehat\mu_0=\frac{1}{n_C}\sum_{i\in C}x_i,\qquad
+  \widehat\sigma_0^2=\frac{W_0}{n_C d},
+  \label{eq:h0_mle}
+\end{equation}
+其中
+\begin{equation}
+  W_0=\sum_{i\in C}\norm{x_i-\widehat\mu_0}_2^2 .
+  \label{eq:w0_def}
 \end{equation}
 \end{proposition}
 
 \begin{proof}
-混合模型的完全对数似然为
-\begin{equation*}
-\ell = \sum_{i \in C_1}\bigl[\ln\pi_1 + \ln\mathcal{N}(\bm{x}_i;\bm{\mu}_1,\sigma_{12}^2\bm{I})\bigr]
-+ \sum_{i \in C_2}\bigl[\ln\pi_2 + \ln\mathcal{N}(\bm{x}_i;\bm{\mu}_2,\sigma_{12}^2\bm{I})\bigr].
-\end{equation*}
-展开高斯对数密度并代入 MLE $\bm{\mu}_j$：
-\begin{align*}
-\ell &= n_1\ln\pi_1 + n_2\ln\pi_2
-- \frac{(n_1+n_2)d}{2}\ln(2\pi\sigma_{12}^2) \\
-&\quad - \frac{1}{2\sigma_{12}^2}\Bigl(\underbrace{\sum_{i\in C_1}\norm{\bm{x}_i-\bm{\mu}_1}_2^2}_{W_1}
-+ \underbrace{\sum_{i\in C_2}\norm{\bm{x}_i-\bm{\mu}_2}_2^2}_{W_2}\Bigr).
-\end{align*}
-注意到 $n_1 + n_2 = n_C$，即得~\cref{eq:logL1}。
+对 \(\mu_0\) 相关项求导，有
+\begin{equation}
+  \frac{\partial}{\partial\mu_0}
+  \sum_{i\in C}\norm{x_i-\mu_0}_2^2
+  =
+  -2\sum_{i\in C}(x_i-\mu_0).
+\end{equation}
+令其为零，得到 \(\sum_{i\in C}x_i-n_C\mu_0=0\)，即
+\(\widehat\mu_0=n_C^{-1}\sum_{i\in C}x_i\)。将该均值代回后，记残差平方和为 \(W_0\)。对 \(\sigma_0^2\) 求导：
+\begin{equation}
+  \frac{\partial \ell_0}{\partial\sigma_0^2}
+  =
+  -\frac{n_C d}{2\sigma_0^2}
+  +\frac{W_0}{2(\sigma_0^2)^2}.
+\end{equation}
+令导数为零可得
+\(n_C d\,\sigma_0^2=W_0\)，故 \(\widehat\sigma_0^2=W_0/(n_Cd)\)。
 \end{proof}
+
+将 MLE 代入式 \eqref{eq:h0_loglik} 得到
+\begin{equation}
+  \ell_0(C)=
+  -\frac{n_C d}{2}\log(2\pi\widehat\sigma_0^2)
+  -\frac{W_0}{2\widehat\sigma_0^2}.
+  \label{eq:h0_loglik_mle}
+\end{equation}
+由于 \(\widehat\sigma_0^2=W_0/(n_Cd)\)，也可写成
+\(-\frac{n_Cd}{2}\{\log(2\pi\widehat\sigma_0^2)+1\}\)。理论公式不把数值保护项写入 MLE；实现中为了避免 \(W_0=0\) 时出现除零或 \(\log 0\)，会在代入对数似然前对方差做极小值保护，这属于工程稳定处理。
+
+\subsection{\texorpdfstring{双簇模型 \(H_1\) 的似然与 MLE}{双簇模型 H1 的似然与 MLE}}
+\label{subsec:h1_derivation}
+
+当前实现采用两个子簇共享一个球形方差的模型。给定候选划分 \(C=C_1\cup C_2\)、\(C_1\cap C_2=\emptyset\)，样本属于哪个子簇已经由投影切分确定，因此这里使用的是给定划分后的完全数据似然，而不是需要 EM 求解的未知标签混合模型。这一写法与有限混合模型中“类别指示变量已知时”的完全数据似然一致 \cite{mclachlan2000_finite_mixtures}，也与 X-means 使用 BIC 比较候选分裂前后模型的思想相通 \cite{pelleg2000_xmeans}。备择假设为
+\begin{equation}
+  H_1:\quad
+  x_i\mid i\in C_j\sim \mathcal{N}(\mu_j,\sigma_{12}^2I_d),
+  \qquad j=1,2 .
+  \label{eq:h1_model}
+\end{equation}
+令 \(n_j=|C_j|\)、\(n_C=n_1+n_2\)。引入子簇指示变量 \(z_i\in\{1,2\}\)。由于候选切分已经给定，对 \(i\in C_1\) 有 \(z_i=1\)，对 \(i\in C_2\) 有 \(z_i=2\)。因此在 \(H_1\) 下，样本与指示变量的联合密度可写为
+\[
+  p(x_i,z_i=1\mid H_1)
+  =
+  \pi_1\,\mathcal{N}(x_i;\mu_1,\sigma_{12}^2I_d),
+  \qquad i\in C_1,
+\]
+以及
+\[
+  p(x_i,z_i=2\mid H_1)
+  =
+  \pi_2\,\mathcal{N}(x_i;\mu_2,\sigma_{12}^2I_d),
+  \qquad i\in C_2.
+\]
+这里 \(\pi_j\) 表示当前节点内样本属于第 \(j\) 个子簇的先验比例或混合比例。
+
+在给定参数和给定划分后，假设节点内样本条件独立，于是联合似然为
+\[
+  L_1=
+  \prod_{i\in C_1}
+  \left[
+    \pi_1\,\mathcal{N}(x_i;\mu_1,\sigma_{12}^2I_d)
+  \right]
+  \prod_{i\in C_2}
+  \left[
+    \pi_2\,\mathcal{N}(x_i;\mu_2,\sigma_{12}^2I_d)
+  \right].
+\]
+对上式取对数后，乘积变为求和：
+\[
+\begin{aligned}
+  \log L_1
+  &=
+  \sum_{i\in C_1}\log\pi_1+
+  \sum_{i\in C_2}\log\pi_2  \\
+  &\quad+
+  \sum_{i\in C_1}\log\mathcal{N}(x_i;\mu_1,\sigma_{12}^2I_d)+
+  \sum_{i\in C_2}\log\mathcal{N}(x_i;\mu_2,\sigma_{12}^2I_d).
+\end{aligned}
+\]
+由于 \(C_1\) 中共有 \(n_1\) 个样本，\(C_2\) 中共有 \(n_2\) 个样本，且 \(\pi_1,\pi_2\) 对同一子簇内样本相同，因此
+\[
+  \sum_{i\in C_1}\log\pi_1+\sum_{i\in C_2}\log\pi_2
+  =n_1\log\pi_1+n_2\log\pi_2 .
+\]
+这就是双簇模型对数似然中混合权重项的来源。
+
+如果某个子簇包含更多样本，最大似然会倾向于赋予它更大的混合权重。为求混合权重的极大似然估计，需要在概率约束下最大化上述权重项。
+为求混合权重的极大似然估计，在约束 \(\pi_1+\pi_2=1\) 下构造拉格朗日函数
+\[
+  \mathcal{J}(\pi_1,\pi_2,\eta)
+  =n_1\log\pi_1+n_2\log\pi_2+\eta(\pi_1+\pi_2-1).
+\]
+一阶条件为
+\[
+  \frac{n_1}{\pi_1}+\eta=0,\qquad
+  \frac{n_2}{\pi_2}+\eta=0.
+\]
+于是 \(\pi_1/\pi_2=n_1/n_2\)。结合 \(\pi_1+\pi_2=1\)，得到
+\begin{equation}
+  \widehat\pi_j=\frac{n_j}{n_C},\qquad j=1,2 .
+  \label{eq:pi_mle}
+\end{equation}
+因此混合权重不是人为设置，而是给定候选划分后的极大似然估计。
+
+给定划分后，联合似然为
+\begin{equation}
+  L_1=
+  \prod_{i\in C_1}
+  \pi_1\,\mathcal{N}(x_i;\mu_1,\sigma_{12}^2I_d)
+  \prod_{i\in C_2}
+  \pi_2\,\mathcal{N}(x_i;\mu_2,\sigma_{12}^2I_d).
+  \label{eq:h1_likelihood}
+\end{equation}
+取对数后乘积变为求和，得到
+\[
+\begin{aligned}
+  \ell_1
+  &=
+  n_1\log\pi_1+n_2\log\pi_2
+  -\frac{n_Cd}{2}\log(2\pi\sigma_{12}^2)  \\
+  &\quad
+  -\frac{1}{2\sigma_{12}^2}
+  \left(
+    \sum_{i\in C_1}\norm{x_i-\mu_1}_2^2+
+    \sum_{i\in C_2}\norm{x_i-\mu_2}_2^2
+  \right).
+\end{aligned}
+\]
+对子簇均值求导与 \(H_0\) 完全相同，得到
+\begin{equation}
+  \widehat\mu_j=\frac{1}{n_j}\sum_{i\in C_j}x_i,\qquad j=1,2 .
+  \label{eq:mu_j_mle}
+\end{equation}
+这些均值虽然形式上是算术平均，但本质上是给定划分的球形高斯似然下的极大似然估计。
+记
+\begin{equation}
+  W_j=\sum_{i\in C_j}\norm{x_i-\widehat\mu_j}_2^2,\qquad j=1,2 .
+\end{equation}
+将 \(\widehat\mu_1,\widehat\mu_2\) 代回后，对共享方差求导可得
+\[
+  -\frac{n_Cd}{2\sigma_{12}^2}
+  +\frac{W_1+W_2}{2(\sigma_{12}^2)^2}=0.
+\]
+因此共享方差的极大似然估计为
+\begin{equation}
+  \widehat\sigma_{12}^2=\frac{W_1+W_2}{n_C d}.
+  \label{eq:sigma12_mle}
+\end{equation}
+于是给定候选划分的完整对数似然为
+\begin{equation}
+  \ell_1(C_1,C_2)=
+  n_1\log\widehat\pi_1+n_2\log\widehat\pi_2
+  -\frac{n_Cd}{2}\log(2\pi\widehat\sigma_{12}^2)
+  -\frac{W_1+W_2}{2\widehat\sigma_{12}^2}.
+  \label{eq:h1_loglik_mle}
+\end{equation}
+共享方差使两个子簇的残差项合并为 \(W_1+W_2\)。当前代码与式 \eqref{eq:h1_loglik_mle} 的共享方差模型一致；若后续改成两个子簇独立方差，则应使用
+\(\widehat\sigma_j^2=W_j/(n_jd)\)，并将 \(\ell_1\) 改为两个子簇高斯项的求和，同时 BIC 自由度差也会从 \(d+1\) 变为 \(d+2\)。
 
 \subsection{BIC 正则化似然比得分}
-\label{subsec:bic_score}
+\label{subsec:biclr_score}
 
-\begin{definition}[BIC 正则化似然比得分]
-\label{def:bic_score}
-对节点 $C$ 的候选划分 $(C_1, C_2)$，定义 BIC 正则化似然比得分为
+对任意合法候选划分 \((C_1,C_2)\)，定义 BIC-LR 得分
 \begin{equation}
-\label{eq:bic_score}
-S(C_1, C_2) = 2\bigl[\mathcal{L}_1(C_1, C_2) - \mathcal{L}_0(C)\bigr] - \lambda_{\mathrm{BIC}}\,(d+1)\ln n_C.
+  S(C_1,C_2)=
+  2\{\ell_1(C_1,C_2)-\ell_0(C)\}
+  -\lambda_{\BIC}\,\Delta p\,\log n_C .
+  \label{eq:biclr_score_general}
 \end{equation}
-\end{definition}
-
-\begin{remark}[惩罚项的自由度解释]
-$H_0$ 的自由参数为 $d$ 维均值 $\bm{\mu}_0$ 和标量方差 $\sigma_0^2$，共 $d+1$ 个。$H_1$ 额外增加 $d$ 维均值 $\bm{\mu}_2$（第一个均值 $\bm{\mu}_1$ 由约束确定）和混合权重 $\pi_1$（$\pi_2 = 1 - \pi_1$），共增加 $d+1$ 个自由参数。因此 BIC 惩罚项为 $\lambda_{\mathrm{BIC}} \cdot (d+1) \cdot \ln n_C$，与新增参数个数一致。
-\end{remark}
-
-\begin{proposition}[分裂判据]
-\label{prop:split_decision}
-设 $S^* = \max_{(C_1,C_2)} S(C_1,C_2)$ 为所有合法候选划分中的最大得分，则接受分裂当且仅当
+在共享方差模型下，\(H_0\) 的自由参数为 \(d\) 维均值和一个方差，共 \(d+1\) 个；\(H_1\) 的自由参数为两个 \(d\) 维均值、一个共享方差和一个独立混合权重，共 \(2d+2\) 个。因此
 \begin{equation}
-\label{eq:split_criterion}
-S^* > \tau_{\mathrm{split}},
+  \Delta p=(2d+2)-(d+1)=d+1 .
+  \label{eq:delta_p_shared}
 \end{equation}
-其中 $\tau_{\mathrm{split}} = 0$ 为默认阈值。含义：仅当双簇模型在 BIC 复杂度惩罚后仍优于单簇模型时，才接受分裂。
-\end{proposition}
-
-\subsection{候选切分搜索}
-\label{subsec:candidate_split}
-
-\subsubsection{投影方向选择}
-
-候选切分通过投影扫描生成，但似然始终在原始 $d$ 维特征空间计算。
-
-\begin{definition}[投影方向]
-对中心化节点样本矩阵 $\tilde{\bm{X}}_C = \bm{X}_C - \1_{n_C}\bm{\mu}_0^\top$，执行 economy SVD：
+这里 \(H_0\) 的 \(d+1\) 个参数由 \(\mu_0\in\R^d\) 和 \(\sigma_0^2\) 构成；\(H_1\) 的 \(2d+2\) 个参数由
+\(\mu_1,\mu_2\in\R^d\)、共享方差 \(\sigma_{12}^2\)，以及满足
+\(\pi_1+\pi_2=1\) 的一个混合权重自由度构成。若改用独立方差模型，则 \(H_1\) 会包含两个方差参数，此时
+\(p_1=2d+3\)，\(\Delta p=d+2\)。当前公式、实现和复杂度惩罚均采用共享方差版本，因而使用式 \eqref{eq:delta_p_shared}。
+于是当前主线得分为
 \begin{equation}
-\label{eq:svd}
-\tilde{\bm{X}}_C = \bm{U}\bm{\Sigma}\bm{V}^\top,
+  S(C_1,C_2)=
+  2\{\ell_1(C_1,C_2)-\ell_0(C)\}
+  -\lambda_{\BIC}(d+1)\log n_C .
+  \label{eq:biclr_score_shared}
 \end{equation}
-取第一右奇异向量 $\bm{v}_1 = \bm{V}(:,1)$ 作为投影方向。样本投影值为
+若 \(S^\star=\max_{(C_1,C_2)}S(C_1,C_2)\) 满足
 \begin{equation}
-\label{eq:projection}
-z_i = \tilde{\bm{x}}_i^\top \bm{v}_1,\quad i \in C.
+  S^\star>\tau_{\mathrm{split}},
+  \label{eq:split_rule}
 \end{equation}
-\end{definition}
+则接受分裂；否则当前节点成为叶节点。
 
-\subsubsection{候选划分枚举}
+\(\lambda_{\BIC}=1\) 对应标准 Schwarz-BIC 惩罚强度。引入
+\(\lambda_{\BIC}\) 是为了在有限样本、高维特征和不同数据集尺度下调节分裂保守程度：它越大，分裂越保守，锚点数通常越少；它越小，越容易分裂，锚点数通常越多。该系数不改变 \(H_0/H_1\) 的似然模型，只改变模型复杂度惩罚强度。
 
-\begin{enumerate}[leftmargin=2em]
-\item 将投影值 $\{z_i\}$ 按升序排列，记排序后的索引为 $\pi(1),\pi(2),\dots,\pi(n_C)$。
-\item 枚举所有满足子节点最小样本数约束的切分位置 $j \in [n_{\min},\, n_C - n_{\min}]$。
-\item 过滤掉投影值无实质差异的切分点（$|z_{\pi(j+1)} - z_{\pi(j)}| \leq \epsilon_{\mathrm{tol}}$）。
-\end{enumerate}
+若仅使用 \(2(\ell_1-\ell_0)\)，由于 \(H_1\) 的参数更多，最大似然通常不会低于 \(H_0\)，判据会天然偏向更复杂的双簇模型。BIC 惩罚项正是用来抵消新增参数带来的拟合优势。
 
-\subsubsection{批量 SSE 计算}
+\subsection{\texorpdfstring{\(n_{\min}\)、\(\lambda_{\BIC}\) 与 \(\tau_{\mathrm{split}}\)}{nmin、lambdaBIC 与 tauSplit}}
+\label{subsec:bic_params}
 
-为避免对每个候选切分重复计算 $W_1, W_2$，使用前缀和加速。
+\(n_{\min}\) 与 \(\lambda_{\BIC}\) 都会影响最终锚点数，但作用层次不同。\(n_{\min}\) 是硬约束：候选划分必须满足两个子节点样本数均不少于 \(n_{\min}\)，从而防止极小子簇导致均值、方差和混合权重估计不稳定。\(\lambda_{\BIC}\) 是软惩罚：它不禁止某个划分，而是通过复杂度项调节证据门槛。二者不应简单合并为一个参数。
 
-\begin{proposition}[前缀和加速]
-\label{prop:prefix}
-设 $\bm{X}_{\mathrm{sorted}}$ 为按投影排序后的样本矩阵。定义前缀统计量：
+\(\tau_{\mathrm{split}}\) 是接受分裂的阈值。默认 \(\tau_{\mathrm{split}}=0\) 表示只要经过 BIC 惩罚后的证据增益为正就接受分裂。减少搜索量的一种方案是固定 \(\lambda_{\BIC}=1\)，将 \(n_{\min}\) 设为随 \(n\) 变化的经验规则，再将 \(\tau_{\mathrm{split}}\) 作为主要分裂敏感性参数；但 \(\tau_{\mathrm{split}}\) 不能替代 \(n_{\min}\)，因为它不能阻止极小子簇的估计不稳定，也不能完全替代 \(\lambda_{\BIC}\)，因为后者直接作用于模型复杂度惩罚。当前仓库主线仍将 \(\lambda_{\BIC}\) 与 \(n_{\min}\) 作为锚点选择阶段的主要实验参数，并固定 \(\tau_{\mathrm{split}}=0\)。
+
+% ==================================================================
+\section{候选切分、递归二分与视图级证据}
+\label{sec:split_recursive_evidence}
+
+\subsection{沿投影方向扫描候选切分}
+\label{subsec:projection_scan}
+
+在 \(d\) 维空间中穷举所有二分超平面不可行。BIC-LR 对每个节点先选择一个一维投影方向，再沿投影值排序扫描切分点。具体地，对中心化节点矩阵
+\[
+  X_C-\1_{n_C}\widehat\mu_0^\T
+\]
+执行经济型 SVD，取第一右奇异向量作为投影方向。该方向捕获当前节点内部最大方差方向；若节点内部存在两个潜在子簇，它们通常会在最大离散方向上表现出较明显的可分性。沿该方向排序后，候选划分退化为一维阈值搜索。需要强调的是，投影只用于生成候选划分，\(\ell_0\)、\(\ell_1\)、SSE 和 BIC-LR 得分仍在原始 \(d\) 维特征空间中计算。
+
+中心化的目的是移除当前节点的整体位置，只保留节点内部的相对离散结构。设当前节点样本矩阵为
+\(X_C\in\R^{n_C\times d}\)，\(H_0\) 下的均值估计为
+\[
+  \widehat\mu_0=\frac{1}{n_C}\sum_{i\in C}x_i ,
+\]
+则中心化矩阵为
+\[
+  \widetilde X_C=X_C-\1_{n_C}\widehat\mu_0^\T\in\R^{n_C\times d}.
+\]
+若不中心化，投影方向可能受到节点整体均值偏移影响；而分裂判别关心的是该节点内部是否存在两个局部结构，并不是该节点整体位于原始坐标系中的哪个位置。
+
+第一右奇异向量来自最大方差方向的标准 PCA/Rayleigh 商解释 \cite{jolliffe2002_pca,golub2013_matrix}。对任意单位方向 \(u\in\R^d\)，样本在该方向上的投影为
+\[
+  z_i=(x_i-\widehat\mu_0)^\T u .
+\]
+投影平方和为
+\[
+  \sum_{i\in C}z_i^2
+  =
+  \norm{\widetilde X_Cu}_2^2
+  =
+  u^\T\widetilde X_C^\T\widetilde X_Cu .
+\]
+因此寻找最大离散方向可以写成
+\[
+  \max_{\norm{u}_2=1}
+  u^\T\widetilde X_C^\T\widetilde X_Cu .
+\]
+由 Rayleigh quotient 可知，最优 \(u\) 是
+\(\widetilde X_C^\T\widetilde X_C\) 最大特征值对应的特征向量；等价地，若
+\(\widetilde X_C=U_C\Sigma_CV_C^\T\)，则最优方向为第一右奇异向量 \(V_C(:,1)\)。
+
+这一方向适合用于候选切分生成，因为它对应当前节点内部最大离散方向。若节点中存在两个潜在子簇，主要分离趋势往往会在该方向上反映为投影值的分散或间隔。沿该方向投影并排序，可以把高维候选二分搜索转化为一维阈值扫描。需要强调的是，本文并未把统计模型降为一维高斯模型：投影只负责生成候选集合，真正的 \(H_0/H_1\) 似然、SSE 和 BIC-LR 得分仍在原始 \(d\) 维空间中计算。
+
+该候选生成方式与以单个参考样本点诱导距离序列的分裂策略不同。若用某个样本作为参考点，候选切分会明显依赖局部样本选择；在高维空间中，距离排序还容易受到噪声、尺度差异和离群点影响。若候选集合本身不稳定，后续 BIC-LR 得分只能在不稳定候选中选择，统计准则的优势会被候选生成误差削弱。因此，本文先寻找当前节点整体变化最明显的方向，再在该方向上生成候选阈值。
+
+第一主方向扫描是复杂度、稳定性和可解释性之间的折中。多方向随机投影扫描可以提供更丰富的候选，但会增加计算量并引入随机性；扫描 PCA 前 \(r\) 个方向可能更稳健，但需要额外选择方向数；二分 \(k\)-means 初始化实现简单，但会受到初值影响；密度谷值切分适合部分非球形结构，却需要引入密度估计或邻域参数。当前方法选择第一主方向，是为了在确定性实现和较低候选生成成本下获得可解释的候选集合。它与 G-means 的区别在于：G-means 通常沿候选二分中心方向投影并对投影数据做高斯性检验 \cite{hamerly2003_gmeans}；本文沿当前节点的最大方差方向生成候选切分，再用 BIC-LR 在原始空间评价候选。
+
+对包含 \(n_C\) 个样本的节点，经济型 SVD 的精确复杂度可写为
+\(O(n_Cd\min(n_C,d))\)；若只用迭代方法求第一主方向，可进一步降低常数。投影排序需要 \(O(n_C\log n_C)\)。合法切分点位于
+\[
+  j=n_{\min},\ldots,n_C-n_{\min},
+\]
+并过滤掉相邻投影值几乎相同的阈值。
+
+\subsection{前缀和与批量 SSE}
+\label{subsec:prefix_sse}
+
+若对每个候选切分重新计算左右子节点均值和 SSE，代价会随候选数重复放大。BIC-LR 在节点内按投影排序后定义候选左右子节点。设投影升序排列后的样本为
+\[
+  x_{\pi(1)},x_{\pi(2)},\ldots,x_{\pi(n_C)} .
+\]
+对候选切分点 \(j\)，定义
+\[
+  C_L(j)=\{x_{\pi(1)},\ldots,x_{\pi(j)}\},\qquad
+  C_R(j)=\{x_{\pi(j+1)},\ldots,x_{\pi(n_C)}\}.
+\]
+这里的“左”和“右”不是原始高维空间中的几何方向，而是投影排序后一维序列上的前 \(j\) 个样本和后 \(n_C-j\) 个样本。换言之，左右子节点是由候选阈值诱导出来的二分结果。
+
+左右 SSE 是把标准簇内平方误差分别应用到这两个候选子节点上。左子节点均值与 SSE 为
+\[
+  \mu_L(j)=\frac{1}{j}\sum_{x_i\in C_L(j)}x_i,\qquad
+  W_1(j)=\sum_{x_i\in C_L(j)}\norm{x_i-\mu_L(j)}_2^2 .
+\]
+右子节点均值与 SSE 为
+\[
+  \mu_R(j)=\frac{1}{n_C-j}\sum_{x_i\in C_R(j)}x_i,\qquad
+  W_2(j)=\sum_{x_i\in C_R(j)}\norm{x_i-\mu_R(j)}_2^2 .
+\]
+因此，\(W_1(j)\) 与 \(W_2(j)\) 不是新的统计量，而是 \(k\)-means 型平方误差目标和高斯 MLE 残差平方和在候选左右子节点上的直接应用 \cite{macqueen1967_kmeans,pelleg2000_xmeans}。由于左右子节点随 \(j\) 改变，\(W_1(j)\) 与 \(W_2(j)\) 也随候选切分点改变，并进入每个候选划分的 \(H_1\) 对数似然。
+
+为批量计算这些 SSE，先计算局部前缀统计量：
+\begin{equation}
+  s_j=\sum_{i=1}^{j}x_{\pi(i)},\qquad
+  q_j=\sum_{i=1}^{j}\norm{x_{\pi(i)}}_2^2,
+  \label{eq:prefix_stats}
+\end{equation}
+其中 \(\pi\) 为投影升序排列的样本索引。对任意样本集合 \(A\)，令
+\[
+  \mu_A=\frac{1}{|A|}\sum_{x_i\in A}x_i .
+\]
+标准 SSE 可展开为
+\[
+\begin{aligned}
+  \sum_{x_i\in A}\norm{x_i-\mu_A}_2^2
+  &=
+  \sum_{x_i\in A}\left(\norm{x_i}_2^2-2x_i^\T\mu_A+\norm{\mu_A}_2^2\right)\\
+  &=
+  \sum_{x_i\in A}\norm{x_i}_2^2
+  -2\mu_A^\T\sum_{x_i\in A}x_i
+  +|A|\norm{\mu_A}_2^2\\
+  &=
+  \sum_{x_i\in A}\norm{x_i}_2^2
+  -\frac{1}{|A|}\norm{\sum_{x_i\in A}x_i}_2^2 .
+\end{aligned}
+\]
+由此得到恒等式
+\begin{equation}
+  \SSE(C)=\sum_{x_i\in C}\norm{x_i}_2^2
+  -\frac{1}{|C|}\norm{\sum_{x_i\in C}x_i}_2^2
+  \label{eq:sse_identity}
+\end{equation}
+将该恒等式应用到 \(C_L(j)\)，可得
 \begin{align}
-\bm{s}_j &= \sum_{i=1}^{j}\bm{x}_{\pi(i)} \in \R^d, \label{eq:prefix_sum}\\
-q_j &= \sum_{i=1}^{j}\norm{\bm{x}_{\pi(i)}}_2^2. \label{eq:prefix_sq}
+  W_1(j)&=q_j-\frac{1}{j}\norm{s_j}_2^2.
+  \label{eq:w1_prefix}
 \end{align}
-对切分位置 $j$，左子节点的 SSE 为
-\begin{equation}
-\label{eq:W1_prefix}
-W_1(j) = q_j - \frac{1}{j}\norm{\bm{s}_j}_2^2,
-\end{equation}
-右子节点的 SSE 为
-\begin{equation}
-\label{eq:W2_prefix}
-W_2(j) = (q_{n_C} - q_j) - \frac{1}{n_C - j}\norm{\bm{s}_{n_C} - \bm{s}_j}_2^2.
-\end{equation}
-\end{proposition}
+右侧子节点的向量和与平方和为
+\[
+  s_R(j)=s_{n_C}-s_j,\qquad q_R(j)=q_{n_C}-q_j,
+\]
+因此
+\begin{align}
+  W_2(j)&=(q_{n_C}-q_j)
+  -\frac{1}{n_C-j}\norm{s_{n_C}-s_j}_2^2.
+  \label{eq:w2_prefix}
+\end{align}
+这些公式的作用是避免对每个 \(j\) 反复计算均值和 SSE。当前节点内所有候选切分的 \(W_1(j),W_2(j)\) 可在 \(O(n_Cd)\) 时间内批量得到，随后把它们代入式 \eqref{eq:h1_loglik_mle} 与式 \eqref{eq:biclr_score_shared}，选择 \(S(j)\) 最大的切分点。
 
-\begin{proof}
-由~\cref{eq:sse_fast}，左子节点 SSE 为
-\begin{equation*}
-W_1(j) = \sum_{i=1}^{j}\norm{\bm{x}_{\pi(i)}}_2^2 - \frac{1}{j}\norm{\sum_{i=1}^{j}\bm{x}_{\pi(i)}}_2^2 = q_j - \frac{1}{j}\norm{\bm{s}_j}_2^2.
-\end{equation*}
-类似可得 $W_2(j)$。利用前缀和 $\bm{s}_j, q_j$，所有候选切分的 $W_1, W_2$ 可在 $O(n_C d)$ 时间内批量计算。
-\end{proof}
-
-对所有候选位置 $j$ 同时计算 BIC-LR 得分：
-\begin{equation}
-\label{eq:score_all}
-S(j) = 2\bigl[\mathcal{L}_1\bigl(j,\,n_C-j,\,d,\,W_1(j),\,W_2(j)\bigr) - \mathcal{L}_0(n_C, d, W_0)\bigr] - \lambda_{\mathrm{BIC}}(d+1)\ln n_C.
-\end{equation}
-选择最优切分 $j^* = \argmax_j S(j)$。
+这些前缀统计量只能在当前节点内部缓存。递归分裂后，子节点样本集合与主方向都会变化，不能全局一次性缓存所有节点的前缀和。该策略属于节点级缓存或局部批量化，本质上是以少量临时统计量存储换取候选扫描的时间下降。
 
 \subsection{递归二分算法}
-\label{subsec:recursive}
+\label{subsec:recursive_algorithm}
 
 \begin{algorithm}[htbp]
-\caption{BIC 正则化递归二分锚点选择}
+\caption{BIC-LR 递归二分锚点选择}
 \label{alg:biclr}
 \begin{algorithmic}[1]
-\Require 样本矩阵 $\bm{X}_0 \in \R^{n \times d}$，参数 $\lambda_{\mathrm{BIC}}, n_{\min}, \tau_{\mathrm{split}}, \varepsilon, m_{\max}$
-\Ensure 锚点中心 $\bm{\Theta} \in \R^{m \times d}$，样本标签 $\bm{\ell} \in \{1,\dots,m\}^n$
-\State $\mathcal{Q} \gets \{(1:n,\, 0)\}$ \Comment{待处理队列：(样本索引, 深度)}
-\State $\mathcal{L} \gets \emptyset$ \Comment{叶节点集合}
-\While{$\mathcal{Q} \neq \emptyset$}
-    \State $(C, \delta) \gets \mathcal{Q}.\text{pop}()$
-    \If{$|\mathcal{L}| + |\mathcal{Q}| + 1 \geq m_{\max}$}
-        \State $\mathcal{L} \gets \mathcal{L} \cup \{C\}$ \Comment{达到安全上限}
-        \State \textbf{continue}
-    \EndIf
-    \If{$|C| < 2n_{\min}$}
-        \State $\mathcal{L} \gets \mathcal{L} \cup \{C\}$ \Comment{样本不足}
-        \State \textbf{continue}
-    \EndIf
-    \State 计算 $W_0 \gets \textsc{SSE}(\bm{X}_C)$，$\mathcal{L}_0 \gets \textsc{LogL0}(|C|, d, W_0, \varepsilon)$ \label{line:sse}
-    \If{$W_0 \leq \varepsilon$}
-        \State $\mathcal{L} \gets \mathcal{L} \cup \{C\}$ \Comment{方差过小}
-        \State \textbf{continue}
-    \EndIf
-    \State 执行 SVD 获取投影方向 $\bm{v}_1$，计算投影值 $\bm{z}$ \label{line:proj}
-    \State 枚举候选切分位置，计算 $\{S(j)\}$ \label{line:enum}
-    \State $(j^*, S^*) \gets \argmax_j S(j)$ \label{line:best}
-    \If{$S^* > \tau_{\mathrm{split}}$}
-        \State $\mathcal{Q}.\text{push}\bigl((C_{\text{left}},\,\delta+1)\bigr)$
-        \State $\mathcal{Q}.\text{push}\bigl((C_{\text{right}},\,\delta+1)\bigr)$
-    \Else
-        \State $\mathcal{L} \gets \mathcal{L} \cup \{C\}$ \Comment{BIC 得分不足}
-    \EndIf
+\Require 单视图样本矩阵 \(X\in\R^{n\times d}\)，参数 \(\lambda_{\BIC},n_{\min},\tau_{\mathrm{split}},m_{\max}\)
+\Ensure 锚点中心 \(\Theta\in\R^{m\times d}\)，叶节点标签 \(\ell\in\{1,\ldots,m\}^n\)
+\State 初始化待处理节点队列 \(\mathcal{Q}\gets\{1,\ldots,n\}\)，叶节点集合 \(\mathcal{L}\gets\emptyset\)
+\While{\(\mathcal{Q}\) 非空}
+  \State 取出当前节点 \(C\)
+  \If{\(|C|<2n_{\min}\) 或已达到 \(m_{\max}\)}
+    \State 将 \(C\) 加入 \(\mathcal{L}\)，继续下一个节点
+  \EndIf
+  \State 计算 \(H_0\) 的 \(\widehat\mu_0,W_0,\ell_0(C)\)
+  \State 沿第一主方向排序，枚举满足 \(n_{\min}\) 的候选切分
+  \State 由前缀和批量计算每个候选的 \(W_1(j),W_2(j)\)、\(\ell_1(j)\) 与 \(S(j)\)
+  \State 令 \(j^\star=\argmax_j S(j)\)，\(S^\star=S(j^\star)\)
+  \If{\(S^\star>\tau_{\mathrm{split}}\)}
+    \State 将左右子节点加入 \(\mathcal{Q}\)
+  \Else
+    \State 将 \(C\) 加入 \(\mathcal{L}\)
+  \EndIf
 \EndWhile
-\For{$c = 1, \dots, |\mathcal{L}|$}
-    \State $\bm{\Theta}(c,:) \gets \frac{1}{|C_c|}\sum_{i \in C_c}\bm{x}_i$ \Comment{叶节点中心作为锚点}
+\For{每个叶节点 \(\mathcal{L}_r\)}
+  \State \(\theta_r\gets |\mathcal{L}_r|^{-1}\sum_{i\in\mathcal{L}_r}x_i\)
 \EndFor
-\State \Return $\bm{\Theta}$，$\bm{\ell}$
+\State \Return \(\Theta\) 与叶节点标签 \(\ell\)
 \end{algorithmic}
 \end{algorithm}
 
-\subsection{视图级 BIC 证据质量}
+排序成本需要单独列出，而不能并入似然得分计算。BIC-LR 在每个节点中先得到投影值，再对投影值排序，单节点排序复杂度为 \(O(|C|\log |C|)\)。若递归树近似平衡，且每一层处理的样本总数约为 \(n\)，则排序总成本可写为各节点项的求和
+\[
+  \sum_{C\in\mathcal{T}} O(|C|\log |C|),
+\]
+其中 \(\mathcal{T}\) 为递归树中的全部被处理节点。该项与投影方向计算、前缀 SSE、候选得分枚举分别对应不同计算步骤。为公平比较，原始 HBNC 若在节点内根据距离序列或候选得分排序，也同样存在 \(O(|C|\log |C|)\) 的单节点排序成本。
+
+若递归树近似平衡、每层处理的样本总数约为 \(n\)，且只考虑前缀 SSE 和得分计算，则 BIC-LR 递归部分约为 \(O(nd\log m_v)\) 或 \(O(nd\log n)\)。排序会带来每层 \(O(n\log n)\) 量级的项；精确 SVD 还会引入 \(\sum_C O(|C|d\min(|C|,d))\)。若递归树极不平衡，最坏情况会更高。\(m_{\max}\)、\(n_{\min}\) 和 \(\tau_{\mathrm{split}}\) 会限制递归深度与叶节点数。相比原始 HBNC 的距离阈值判据，BIC-LR 增加了似然计算、主方向计算和局部前缀统计；虽然向量化与批量 SSE 可使实际运行更快，但从渐进复杂度看，统计判据本身通常比简单 HBNC 判据包含更多计算。
+
+\subsection{视图级 BIC 证据增益与基准视图选择}
 \label{subsec:view_evidence}
 
-完成递归二分后，需要评估整个视图锚点划分的质量，用于后续基准视图选择。
+每个视图独立生成锚点，不同视图的数据质量、结构清晰度和噪声水平可能不同。基准视图应选择其锚点划分在统计意义上最能解释该视图内部结构的视图。为此，本文比较“整视图由一个球形高斯解释”与“整视图由最终 \(m_v\) 个叶节点共同解释”之间的 BIC 差值。这一思想来自 BIC 模型选择 \cite{schwarz1978_bic} 和 X-means 中用 BIC 比较分裂前后模型的准则 \cite{pelleg2000_xmeans}，但本文把它提升到视图级：用最终锚点划分相对整视图单簇模型的统计证据强度来选择基准视图。
 
-\begin{definition}[视图级 BIC 证据增益]
-\label{def:view_evidence}
-设视图 $v$ 最终生成 $m_v$ 个锚点，各锚点 SSE 为 $W_1^{(c)}$，样本数为 $n_c$。定义
-\begin{align}
-\mathcal{L}_{\mathrm{partition}} &= \sum_{c=1}^{m_v}\Bigl[n_c\ln\frac{n_c}{n} - \frac{nd}{2}\ln(2\pi\sigma_{\mathrm{part}}^2) - \frac{W_1^{(c)}}{2\sigma_{\mathrm{part}}^2}\Bigr], \label{eq:L_partition}\\
-\sigma_{\mathrm{part}}^2 &= \frac{\sum_c W_1^{(c)}}{nd} + \varepsilon, \label{eq:sigma_part}\\
-\Delta_{\mathrm{BIC}} &= 2(\mathcal{L}_{\mathrm{partition}} - \mathcal{L}_0^{\mathrm{whole}}) - \lambda_{\mathrm{BIC}}(m_v - 1)(d+1)\ln n, \label{eq:delta_bic}\\
-u_v &= \frac{\Delta_{\mathrm{BIC}}}{2nd}, \label{eq:unit_gain}
-\end{align}
-其中 $\mathcal{L}_0^{\mathrm{whole}}$ 为整视图单簇模型对数似然。$u_v$ 称为\textbf{单位 BIC 证据增益}。
-\end{definition}
+需要强调的是，视图级证据增益不是最后一次分裂的局部得分，也不是只对最后一个叶节点计算似然。它是在第 \(v\) 个视图完成全部递归二分之后，对最终所有叶节点形成的整体划分做一次全局评价。被比较的两个模型为
+\[
+  M_0^{\mathrm{view}}:\ \text{整视图所有 }n\text{ 个样本由一个球形高斯解释},
+\]
+以及
+\[
+  M_{\mathrm{part}}^{\mathrm{view}}:\ \text{整视图样本由最终 }m_v\text{ 个叶节点共同解释}.
+\]
 
-\begin{proposition}[基准视图选择]
-\label{prop:target_view}
-基准视图 $b$ 选择单位 BIC 证据增益最大的视图：
+对于整视图单簇模型，记
+\[
+  \widehat\mu_{\mathrm{whole}}^{(v)}
+  =\frac{1}{n}\sum_{i=1}^{n}x_i^{(v)},\qquad
+  W_{\mathrm{whole}}^{(v)}
+  =
+  \sum_{i=1}^{n}
+  \norm{x_i^{(v)}-\widehat\mu_{\mathrm{whole}}^{(v)}}_2^2 .
+\]
+共享球形方差的估计为
+\[
+  \widehat\sigma_{\mathrm{whole}}^2
+  =
+  \frac{W_{\mathrm{whole}}^{(v)}}{nd_v}.
+\]
+整视图单簇对数似然为
+\[
+  \ell_{\mathrm{whole}}^{(v)}
+  =
+  -\frac{nd_v}{2}\log(2\pi\widehat\sigma_{\mathrm{whole}}^2)
+  -\frac{W_{\mathrm{whole}}^{(v)}}{2\widehat\sigma_{\mathrm{whole}}^2}.
+\]
+
+对最终叶节点划分模型，设最终叶节点为
+\(\mathcal{L}_1^{(v)},\ldots,\mathcal{L}_{m_v}^{(v)}\)，样本数为 \(n_r\)，SSE 为 \(W_r\)，均值为 \(\mu_r\)。该模型把每个叶节点视为一个分量或局部簇，并采用共享球形方差：
 \begin{equation}
-\label{eq:target_view}
-b = \argmax_{v \in \{1,\dots,V\}} u_v.
+  \widehat\sigma_{\mathrm{part}}^2
+  =\frac{\sum_{r=1}^{m_v}W_r}{nd_v},\qquad
+  \widehat\pi_r=\frac{n_r}{n}.
 \end{equation}
-\end{proposition}
+其完整对数似然为
+\begin{equation}
+  \ell_{\mathrm{part}}^{(v)}
+  =
+  \sum_{r=1}^{m_v} n_r\log \widehat\pi_r
+  -\frac{nd_v}{2}\log(2\pi\widehat\sigma_{\mathrm{part}}^2)
+  -\frac{\sum_{r=1}^{m_v}W_r}{2\widehat\sigma_{\mathrm{part}}^2}.
+  \label{eq:partition_loglik}
+\end{equation}
+其中第一项是所有叶节点的混合权重项，反映每个叶节点在整视图样本中的比例；第二项是整个最终划分模型在共享方差下的高斯归一化项，只出现一次，不能错误地放入每个叶节点求和项中重复计算；第三项是所有叶节点残差平方和的合并。该似然使用最终全部叶节点，而不是某个局部节点。
 
-\begin{remark}
-$u_v$ 越大，表示该视图的锚点划分相对单簇模型的统计证据越强，即锚点越能代表数据内在结构。
-\end{remark}
+从 \(1\) 个簇增加到 \(m_v\) 个簇，新增参数数为
+\begin{equation}
+  \Delta p_v=(m_v-1)(d_v+1),
+\end{equation}
+其推导如下。单簇模型 \(M_0^{\mathrm{view}}\) 的参数包括一个 \(d_v\) 维均值和一个方差，故
+\[
+  p_0=d_v+1.
+\]
+最终划分模型 \(M_{\mathrm{part}}^{\mathrm{view}}\) 包含 \(m_v\) 个 \(d_v\) 维均值、一个共享方差，以及 \(m_v\) 个混合权重；由于混合权重和为 \(1\)，其自由度为 \(m_v-1\)。因此
+\[
+  p_{\mathrm{part}}
+  =
+  m_vd_v+1+(m_v-1),
+\]
+从而
+\[
+  \Delta p_v
+  =
+  p_{\mathrm{part}}-p_0
+  =
+  (m_v-1)(d_v+1).
+\]
+因此视图级证据增益为
+\begin{equation}
+  \Delta\BIC_v
+  =2\{\ell_{\mathrm{part}}^{(v)}-\ell_{\mathrm{whole}}^{(v)}\}
+  -\lambda_{\BIC}\Delta p_v\log n .
+  \label{eq:view_delta_bic}
+\end{equation}
+\(\ell_{\mathrm{part}}^{(v)}-\ell_{\mathrm{whole}}^{(v)}\) 衡量最终叶节点划分相对整视图单簇模型的拟合提升，复杂度惩罚项防止 \(m_v\) 越大时模型天然占优。该值是视图级整体指标，只用于选择基准视图，不用于再次决定某个节点是否分裂。
 
+为消除样本数和视图维度尺度影响，定义单位证据增益
+\begin{equation}
+  u_v=\frac{\Delta\BIC_v}{2nd_v}.
+  \label{eq:unit_bic_gain}
+\end{equation}
+该归一化的必要性来自视图尺度差异。不同视图的特征维度 \(d_v\) 可能不同，而高斯对数似然的量级通常随样本数 \(n\) 和维度 \(d_v\) 增大。若直接比较 \(\Delta\BIC_v\)，高维视图可能因为数值尺度更大而更容易被选为基准视图。由于 BIC-LR 主项为
+\(2(\ell_{\mathrm{part}}^{(v)}-\ell_{\mathrm{whole}}^{(v)})\)，并且高斯对数似然本身约与 \(nd_v\) 成正比，使用 \(2nd_v\) 归一化可以把总证据增益转化为平均到每个样本、每个特征维度上的单位证据强度。
+
+该单位化只影响跨视图基准视图选择，不改变任何单个视图内部的递归分裂过程。它有助于削弱样本规模和视图维度对基准视图选择的数值影响，但不能完全消除不同预处理、噪声分布、特征相关性和非高斯结构带来的偏差。因此，\(u_v\) 应理解为归一化统计证据指标，而不是绝对视图质量。
+最终选择
+\begin{equation}
+  b=\argmax_{v\in\{1,\ldots,V\}}u_v
+  \label{eq:target_view}
+\end{equation}
+作为基准视图。该证据只用于基准视图选择，不改变后续等权融合口径。
 
 % ==================================================================
-\section{锚图构建}
-\label{sec:anchor_graph}
+\section{视图内锚图学习}
+\label{sec:anchor_learning}
 
-\subsection{目标函数}
+式 \eqref{eq:single_view_anchor_objective} 的两个变量交替更新。为便于与实现对应，本节使用转置方向 \((\widetilde X,\widetilde A,\widetilde Z)\)，其中 \(\widetilde X\in\R^{d\times n}\)、\(\widetilde A\in\R^{d\times m}\)、\(\widetilde Z\in\R^{m\times n}\)。
 
-对每个视图 $v$，给定锚点 $\bm{\Theta}^{(v)}$，学习锚图 $\bm{Z}^{(v)}$ 和投影矩阵 $\bm{A}^{(v)}$：
+\subsection{锚点基矩阵更新}
+
+固定 \(\widetilde Z\)，子问题为
 \begin{equation}
-\label{eq:anchor_obj}
-\min_{\bm{A}^{(v)},\bm{Z}^{(v)}} \frobenius{\bm{X}^{(v)} - \bm{A}^{(v)}\bm{Z}^{(v)}}^2 + \beta\frobenius{\bm{Z}^{(v)}}^2,
-\quad \text{s.t.}\;\bm{Z}^{(v)} \geq 0,\;\bm{Z}^{(v)}\1_n = \1_{m_v}.
+  \min_{\widetilde A}\fro{\widetilde X-\widetilde A\widetilde Z}^2 .
+  \label{eq:a_subproblem}
 \end{equation}
-
-\subsection{交替优化}
-\label{subsec:alternating}
-
-\subsubsection{\texorpdfstring{投影矩阵 $\bm{A}$ 子问题}{投影矩阵A子问题}}
-
-固定 $\bm{Z}^{(v)}$，对 $\bm{A}^{(v)}$ 的优化为无约束最小二乘：
+当 \(d<m\) 时，无法要求 \(\widetilde A\) 具有 \(m\) 个正交列，使用最小二乘解
 \begin{equation}
-\label{eq:A_update}
-\min_{\bm{A}} \frobenius{\bm{X}^{(v)} - \bm{A}\bm{Z}^{(v)}}^2.
+  \widetilde A=\widetilde X\widetilde Z^\T
+  (\widetilde Z\widetilde Z^\T)^\dagger .
+  \label{eq:a_lsq}
 \end{equation}
-
-\begin{proposition}[$\bm{A}$ 的闭式解]
-\label{prop:A_solution}
-\cref{eq:A_update} 的解取决于 $\bm{A}$ 的形状：
-\begin{enumerate}[leftmargin=2em]
-\item 当 $d_v \geq m_v$（$m_v$ 个锚点张成 $m_v$ 维子空间）时：
+当 \(d\ge m\) 时，沿用原 3AMVC 的正交 Procrustes 更新。令
+\(\widetilde X\widetilde Z^\T=U\Sigma V^\T\)，则
 \begin{equation}
-\label{eq:A_pinv}
-\bm{A} = \bm{X}^{(v)}{\bm{Z}^{(v)}}^\top \bigl(\bm{Z}^{(v)}{\bm{Z}^{(v)}}^\top\bigr)^{-1}.
+  \widetilde A=UV^\T .
+  \label{eq:a_procrustes}
 \end{equation}
-\item 当 $d_v < m_v$（过完备锚点集）时，使用 SVD 求正交极解：
+该分支对应 \(\widetilde A^\T \widetilde A=I_m\) 的约束近似。
+
+\subsection{锚图更新与单纯形投影}
+
+固定 \(\widetilde A\)，每个样本列独立求解
 \begin{equation}
-\label{eq:A_svd}
-\bm{C} = \bm{X}^{(v)}{\bm{Z}^{(v)}}^\top = \bm{U}\bm{\Sigma}\bm{V}^\top,\quad \bm{A} = \bm{U}\bm{V}^\top.
+  \min_{z_i\in\Delta_m}
+  \norm{\widetilde x_i-\widetilde A z_i}_2^2+\beta\norm{z_i}_2^2,
+  \qquad
+  \Delta_m=\{z\in\R^m:z\ge0,\ \1^\T z=1\}.
+  \label{eq:z_subproblem}
 \end{equation}
-\end{enumerate}
-\end{proposition}
-
-\begin{proof}
-\cref{eq:A_update} 对 $\bm{A}$ 求梯度并令其为零：
-\begin{equation*}
--2(\bm{X}^{(v)} - \bm{A}\bm{Z}^{(v)}){\bm{Z}^{(v)}}^\top = 0
-\;\Longrightarrow\;
-\bm{A}\bm{Z}^{(v)}{\bm{Z}^{(v)}}^\top = \bm{X}^{(v)}{\bm{Z}^{(v)}}^\top.
-\end{equation*}
-当 $\bm{Z}^{(v)}{\bm{Z}^{(v)}}^\top$ 可逆时，即得~\cref{eq:A_pinv}。当 $d_v < m_v$ 时，问题退化为正交 Procrustes 问题，由 SVD 可得极解~\cref{eq:A_svd}。
-\end{proof}
-
-\subsubsection{\texorpdfstring{锚图 $\bm{Z}$ 子问题}{锚图Z子问题}}
-
-固定 $\bm{A}^{(v)}$，对每个样本 $i$ 独立求解列 $\bm{z}_i$：
+去掉约束后，驻点满足
 \begin{equation}
-\label{eq:Z_col}
-\min_{\bm{z}_i} \norm{\bm{x}_i^{(v)} - \bm{A}^{(v)}\bm{z}_i}_2^2 + \beta\norm{\bm{z}_i}_2^2,
-\quad \text{s.t.}\;\bm{z}_i \geq 0,\;\1^\top\bm{z}_i = 1.
+  (\widetilde A^\T\widetilde A+\beta I_m)z_i
+  =\widetilde A^\T\widetilde x_i .
+  \label{eq:z_stationary}
 \end{equation}
-
-\begin{proposition}[无约束驻点]
-\label{prop:Z_stationary}
-\cref{eq:Z_col} 去掉非负约束后的拉格朗日函数为
-\begin{equation*}
-\mathcal{L}(\bm{z}_i, \mu) = \bm{z}_i^\top(\bm{A}^\top\bm{A} + \beta\bm{I})\bm{z}_i - 2\bm{x}_i^\top\bm{A}\bm{z}_i + \mu(\1^\top\bm{z}_i - 1).
-\end{equation*}
-令梯度为零：
+若 \(\widetilde A^\T\widetilde A\approx I_m\)，该式退化为
 \begin{equation}
-\label{eq:Z_grad}
-2(\bm{A}^\top\bm{A} + \beta\bm{I})\bm{z}_i = 2\bm{A}^\top\bm{x}_i - \mu\1.
+  z_i=\frac{\widetilde A^\T\widetilde x_i}{1+\beta}.
+  \label{eq:z_orthogonal_point}
 \end{equation}
-当 $\bm{A}$ 近似正交（$\bm{A}^\top\bm{A} \approx \bm{I}$）时，简化为
+当前实现已对非正交情形使用岭系统 \eqref{eq:z_stationary} 计算无约束驻点，再将每列投影到概率单纯形：
 \begin{equation}
-\label{eq:Z_orthogonal}
-\bm{z}_i \approx \frac{\bm{A}^\top\bm{x}_i}{1 + \beta}.
+  z_i\leftarrow \Pi_{\Delta_m}(\bar z_i),\qquad
+  \Pi_{\Delta_m}(y)=\argmin_{z\in\Delta_m}\norm{z-y}_2^2 .
+  \label{eq:simplex_projection}
 \end{equation}
-\end{proposition}
-
-\begin{proof}
-目标函数展开为
-\begin{equation*}
-f(\bm{z}_i) = \bm{z}_i^\top\bm{A}^\top\bm{A}\bm{z}_i - 2\bm{x}_i^\top\bm{A}\bm{z}_i + \bm{x}_i^\top\bm{x}_i + \beta\bm{z}_i^\top\bm{z}_i.
-\end{equation*}
-对 $\bm{z}_i$ 求梯度：
-\begin{equation*}
-\nabla_{\bm{z}_i} f = 2(\bm{A}^\top\bm{A} + \beta\bm{I})\bm{z}_i - 2\bm{A}^\top\bm{x}_i.
-\end{equation*}
-令其为零即得~\cref{eq:Z_grad}。当 $\bm{A}^\top\bm{A} = \bm{I}$ 时，$(\bm{I} + \beta\bm{I})\bm{z}_i = \bm{A}^\top\bm{x}_i$，即 $\bm{z}_i = \bm{A}^\top\bm{x}_i / (1+\beta)$。
-\end{proof}
-
-\subsubsection{单纯形投影}
-\label{subsec:simplex}
-
-得到无约束驻点后，需投影到概率单纯形 $\Delta_{m} = \{\bm{z} \in \R^m : \bm{z} \geq 0,\;\1^\top\bm{z} = 1\}$。
-
-\begin{definition}[单纯形投影]
-\label{def:simplex}
-对向量 $\bm{v} \in \R^m$，单纯形投影为
-\begin{equation}
-\label{eq:simplex_proj}
-\mathcal{P}_\Delta(\bm{v}) = \argmin_{\bm{z} \in \Delta_m} \norm{\bm{z} - \bm{v}}_2^2.
-\end{equation}
-\end{definition}
-
-\begin{proposition}[单纯形投影算法]
-\label{prop:simplex_alg}
-\cref{eq:simplex_proj} 的解可通过以下迭代算法求得：
-
-\begin{enumerate}[leftmargin=2em]
-\item 初始化 $v_0^{(i)} = v_i - \bar{v} + 1/m$，其中 $\bar{v} = \frac{1}{m}\sum_i v_i$。
-\item 若 $\min_i v_0^{(i)} \geq 0$，则 $\bm{z} = \bm{v}_0$。
-\item 否则，执行牛顿迭代寻找阈值 $\theta$：令 $f(\theta) = \sum_i \max(v_i - \theta, 0) - 1 = 0$。牛顿更新为
-\begin{equation}
-\label{eq:newton_theta}
-\theta^{(t+1)} = \theta^{(t)} - \frac{f(\theta^{(t)})}{f'(\theta^{(t)})},\quad f'(\theta) = -|\{i: v_i > \theta\}|.
-\end{equation}
-\item 最终投影结果为 $z_i = \max(v_i - \theta^*, 0)$。
-\end{enumerate}
-\end{proposition}
-
-\subsection{整体锚图学习算法}
-
-\begin{algorithm}[htbp]
-\caption{单视图锚图学习}
-\label{alg:anchor_graph}
-\begin{algorithmic}[1]
-\Require 视图数据 $\bm{X} \in \R^{n \times d}$，锚点 $\bm{\Theta} \in \R^{m \times d}$，正则化参数 $\beta$，最大迭代次数 $T$
-\Ensure 投影矩阵 $\bm{A}$，锚图 $\bm{Z}$
-\State 初始化 $\bm{A}^{(0)} = \bm{\Theta}^\top$，对每列 $\bm{z}_i^{(0)} = \mathcal{P}_\Delta\!\bigl({\bm{A}^{(0)}}^\top\bm{x}_i / (1+\beta)\bigr)$
-\For{$t = 0, 1, \dots, T-1$}
-    \State 更新 $\bm{A}^{(t+1)}$：\cref{eq:A_pinv} 或~\cref{eq:A_svd}
-    \For{$i = 1, \dots, n$}
-        \State 计算无约束驻点 $\tilde{\bm{z}}_i$：\cref{eq:Z_orthogonal} 或~\cref{eq:Z_grad}
-        \State 投影 $\bm{z}_i^{(t+1)} = \mathcal{P}_\Delta(\tilde{\bm{z}}_i)$
-    \EndFor
-    \State 计算目标 $J^{(t+1)} = \frobenius{\bm{X} - \bm{A}^{(t+1)}\bm{Z}^{(t+1)}}^2 + \beta\frobenius{\bm{Z}^{(t+1)}}^2$
-    \If{$t > 8$ 且 $|J^{(t)} - J^{(t-1)}| / \max(|J^{(t-1)}|, \epsilon) < 10^{-6}$}
-        \State \textbf{break}
-    \EndIf
-\EndFor
-\State \Return $\bm{A}^{(t+1)}$, $\bm{Z}^{(t+1)}$
-\end{algorithmic}
-\end{algorithm}
-
-\begin{proposition}[单调性]
-\label{prop:monotone}
-\cref{alg:anchor_graph} 的目标函数 $J^{(t)}$ 单调非增。
-\end{proposition}
-
-\begin{proof}
-每步 $\bm{A}$-更新和 $\bm{Z}$-更新均为各自子问题的精确解（或单调下降的投影近似），由交替方向下降的性质，总目标 $J^{(t)}$ 单调非增。由于 $J \geq 0$，序列 $\{J^{(t)}\}$ 收敛。
-\end{proof}
-
+该投影保证锚图非负且每个样本的锚点响应和为 \(1\)。
 
 % ==================================================================
-\section{跨视图对齐与融合}
+\section{跨视图对齐、软 Top-\texorpdfstring{\(L\)}{L} 传输与融合}
 \label{sec:alignment}
 
-\subsection{对齐目标函数}
+\subsection{特征对应项与结构对应项}
 
-\begin{definition}[跨视图对齐目标]
-\label{def:alignment_obj}
-对基准视图 $b$ 和非基准视图 $v$，对齐匹配矩阵 $\bm{P}_v$ 的优化目标为
+锚图 \(Z^{(v)}\) 的第 \(r\) 列表示第 \(r\) 个锚点对所有样本的响应模式。如果两个不同视图中的锚点覆盖相似的样本群体，则它们的响应向量应具有较大内积或余弦相似度。因此
+\[
+  C^{(v)}=(Z^{(b)})^\T Z^{(v)}
+\]
+可以作为跨视图锚点响应相似矩阵。另一方面，
+\[
+  G^{(v)}=(Z^{(v)})^\T Z^{(v)}
+\]
+描述同一视图中锚点响应模式之间的内部结构。对齐不仅希望单个锚点响应相似，也希望映射后锚点之间的相对结构保持一致。
+
+\subsection{PFPA/DSPFP 连续对齐}
+
+本节的连续对齐部分基本沿用原始 3AMVC 的跨视图锚点对齐思想 \cite{ma2024_3amvc}，并与图匹配中投影固定点和双随机松弛的常见处理相关 \cite{lu2016_pfp_graph_matching,gold1996_graduated_assignment}。它仍然通过响应对应项 \(C^{(v)}\) 和结构对应项
+\(G^{(b)}PG^{(v)}P^\T\) 学习锚点对应矩阵 \(P\)，并通过投影固定点迭代获得连续对齐矩阵 \(P_{\mathrm{relax}}^{(v)}\)。本文在该阶段没有改写原有的对齐目标，而是在后续使用连续矩阵的方式上做补充处理。
+
+PFPA 对式 \eqref{eq:pfpa_max_objective} 做投影固定点迭代。其梯度为
 \begin{equation}
-\label{eq:align_obj}
-\max_{\bm{P}_v} \underbrace{\tr\bigl({\bm{K}^{(v)}}^\top \bm{P}_v\bigr)}_{\text{特征对应项}}
-+ \lambda\underbrace{\tr\bigl(\bm{G}^{(b)}\bm{P}_v\bm{G}^{(v)}{\bm{P}_v}^\top\bigr)}_{\text{结构对应项}},
+  \nabla_P f(P)=C^{(v)}+2\lambda G^{(b)}PG^{(v)}.
+  \label{eq:pfpa_gradient}
 \end{equation}
-其中 $\bm{K}^{(v)} = \bm{Z}^{(b)}{\bm{Z}^{(v)}}^\top \in \R^{m_b \times m_v}$ 为跨视图锚图相似矩阵，$\bm{G}^{(v)} = \bm{\Theta}^{(v)}{\bm{\Theta}^{(v)}}^\top$ 为锚点结构图。
-\end{definition}
-
-\begin{remark}[目标函数的等价最小化形式]
-对应的最小化损失为
+迭代形式为
 \begin{equation}
-\label{eq:align_loss}
-\mathcal{J}_{\mathrm{loss}} = \frobenius{\bm{Z}^{(b)} - \bm{P}_v\bm{Z}^{(v)}}^2 + \lambda\frobenius{\bm{G}^{(b)} - \bm{P}_v\bm{G}^{(v)}{\bm{P}_v}^\top}^2,
+  P^{(t+1)}=(1-\alpha)P^{(t)}+
+  \alpha\,\Gamma\!\left(\nabla_P f(P^{(t)})\right),
+  \label{eq:pfpa_update}
 \end{equation}
-其中第一项衡量锚图的特征空间对齐误差，第二项衡量锚点结构图的拓扑一致性。
-\end{remark}
+其中 \(\alpha=0.5\)，\(\Gamma(\cdot)\) 表示双随机投影近似。由于 \(m_b\) 与 \(m_v\) 可以不同，实现中先将梯度矩阵补为方阵，再执行固定轮数的行列归一化与非负截断，最后截取回 \(m_b\times m_v\) 的矩形矩阵。非负截断用于保证传输权重具有可解释的非负意义；行列归一化用于抑制某些锚点获得过大质量。收敛后可得到连续矩阵 \(P_{\mathrm{relax}}^{(v)}\)。硬化矩阵只作为兼容旧路径和诊断使用，不作为当前最终融合的核心解释。
 
-\subsection{投影固定点算法（DSPFP/PFPA）}
-\label{subsec:dspfp}
+从处理路径上看，原始硬匹配路径可概括为
+\[
+  P_{\mathrm{relax}}^{(v)}
+  \longrightarrow
+  P_{\mathrm{hard}}^{(v)}
+  \longrightarrow
+  \text{硬匹配锚图对齐},
+\]
+其中硬化通常保留每行或每列的最大响应并置为 \(1\)，其余位置置为 \(0\)，从而得到近似置换或近似硬匹配。本文保留前面的连续对齐优化，但不把硬化矩阵作为最终融合的主路径，而是将
+\(P_{\mathrm{relax}}^{(v)}\) 送入软 Top-\(L\) 后处理。
 
-\cref{eq:align_obj} 的约束空间为双随机矩阵集合，直接求解困难。PFPA 通过投影固定点迭代近似求解。
-
-\begin{algorithm}[htbp]
-\caption{投影固定点对齐算法（PFPA）}
-\label{alg:pfpa}
-\begin{algorithmic}[1]
-\Require 结构图 $\bm{G}^{(b)}, \bm{G}^{(v)}$，相似矩阵 $\bm{K}$，结构权重 $\lambda$，最大迭代 $T_{\mathrm{PFPA}}$，容差 $\epsilon_{\mathrm{PFPA}}$
-\Ensure 硬匹配矩阵 $\bm{P}$，连续匹配矩阵 $\tilde{\bm{P}}$
-\State 初始化 $\bm{X}^{(0)} = \frac{1}{m_b m_v}\1_{m_b}\1_{m_v}^\top$
-\For{$t = 0, 1, \dots, T_{\mathrm{PFPA}}-1$}
-    \State 计算梯度矩阵 $\bm{Y} = \bm{K} + 2\lambda\,\bm{G}^{(b)}\bm{X}^{(t)}\bm{G}^{(v)}$ \label{line:gradient}
-    \State 尺度归一化 $\bm{Y} \gets \bm{Y} / \max|\bm{Y}|$
-    \State 双随机投影 $\bm{Y} \gets \textsc{DSN}(\bm{Y})$ \label{line:dsn}
-    \State 混合更新 $\bm{X}^{(t+1)} = (1-\alpha)\bm{X}^{(t)} + \alpha\bm{Y}$ \label{line:mix}
-    \If{$\max|\bm{X}^{(t+1)} - \bm{X}^{(t)}| < \epsilon_{\mathrm{PFPA}}$}
-        \State \textbf{break}
-    \EndIf
-\EndFor
-\State 连续匹配矩阵 $\tilde{\bm{P}} \gets \bm{X}^{(t+1)}$
-\State 硬匹配矩阵：$P_{ij} = \mathbb{1}[j = \argmax_l\,\tilde{P}_{il}]$ \label{line:hard}
-\State \Return $\bm{P}$, $\tilde{\bm{P}}$
-\end{algorithmic}
-\end{algorithm}
-
-\begin{remark}[混合参数]
-$\alpha = 0.5$ 为固定混合权重，在收敛速度与稳定性之间取得平衡。
-\end{remark}
-
-\subsubsection{双随机归一化（DSN）}
-\label{subsubsec:dsn}
-
-\begin{definition}[双随机矩阵]
-$\bm{M} \in \R^{m \times m}$ 为双随机矩阵，若 $\bm{M} \geq 0$，$\bm{M}\1 = \1$，$\bm{M}^\top\1 = \1$。
-\end{definition}
-
-\begin{algorithm}[htbp]
-\caption{固定次数双随机归一化（DSN）}
-\label{alg:dsn}
-\begin{algorithmic}[1]
-\Require 输入矩阵 $\bm{X} \in \R^{m \times m}$，迭代次数 $T_{\mathrm{DSN}} = 30$
-\Ensure 双随机近似矩阵 $\bm{M}$
-\For{$s = 1, \dots, T_{\mathrm{DSN}}$}
-    \State $\bar{\bm{r}} \gets \frac{1}{m}\bm{X}\1$ \Comment{行均值}
-    \State $\bar{\bm{c}} \gets \frac{1}{m}\1^\top\bm{X}$ \Comment{列均值}
-    \State $\bm{X} \gets \bm{X} + \frac{1}{m}\1\1^\top + \frac{\1\1^\top\bar{\bm{r}}}{m}$
-    \For{$i = 1, \dots, m$}
-        \State $\bm{X}(i,:) \gets \bm{X}(i,:) - \bar{\bm{c}}$
-        \State $\bm{X}(:,i) \gets \bm{X}(:,i) - \bar{\bm{r}}^\top$
-    \EndFor
-    \State $\bm{X} \gets \frac{\bm{X} + |\bm{X}|}{2}$ \Comment{截断负值}
-\EndFor
-\State $\bm{M} \gets \bm{X}$
-\State \Return $\bm{M}$
-\end{algorithmic}
-\end{algorithm}
-
-\subsection{软 Top-L 加权对齐}
+\subsection{软 Top-\texorpdfstring{\(L\)}{L} 加权对齐}
 \label{subsec:soft_topl}
 
-PFPA 输出的连续匹配矩阵 $\tilde{\bm{P}}$ 携带更丰富的对应信息。本方法使用软 Top-L 策略构造加权对齐矩阵。
+投影固定点过程首先输出连续软匹配矩阵
+\(P_{\mathrm{relax}}^{(v)}\in\R^{m_b\times m_v}\)。其中
+\(P_{\mathrm{relax},pq}^{(v)}\) 表示第 \(v\) 个视图第 \(q\) 个锚点与基准视图第 \(p\) 个锚点之间的对齐置信度。该矩阵不是最终硬化矩阵，而是保留了一对多、多对一和弱对应信息的连续对应关系。
 
-\begin{definition}[锚图列余弦相似度]
-\label{def:cosine_sim}
-基准视图锚图 $\bm{Z}^{(b)}$ 与非基准视图锚图 $\bm{Z}^{(v)}$ 的行向量余弦相似度矩阵为
+异构锚点数下可能出现语义粒度不同或局部结构划分不一致的情况。若直接硬化 \(P_{\mathrm{relax}}^{(v)}\)，通常只保留每行或每列的最大值，会把潜在的一对多或多对一关系压缩为单一对应，进而丢失次优但仍有统计意义的匹配边。因此，当前主线使用软 Top-\(L\) 传输矩阵 \(T^{(v)}\) 替代硬化矩阵参与最终融合。
+
+\paragraph{计算步骤说明.}
+本文路径可概括为
+\[
+  P_{\mathrm{relax}}^{(v)}
+  \longrightarrow
+  (P_{\mathrm{relax}}^{(v)},R^{(v)})
+  \longrightarrow
+  W^{(v)}
+  \longrightarrow
+  T^{(v)} .
+\]
+也就是说，连续对齐矩阵先与锚图响应余弦相似度结合，随后经过 Top-\(L\) 稀疏化和归一化，形成最终软传输矩阵。软传输构造以 \(P_{\mathrm{relax}}^{(v)}\) 和锚图响应余弦相似矩阵 \(R^{(v)}\) 为输入。对基准锚点 \(p\) 与非基准锚点 \(q\)，定义
 \begin{equation}
-\label{eq:cosine}
-\bm{C}_{ij} = \frac{\bm{Z}^{(b)}(i,:)\,{\bm{Z}^{(v)}(j,:)}^\top}{\norm{\bm{Z}^{(b)}(i,:)}_2\,\norm{\bm{Z}^{(v)}(j,:)}_2},
+  R_{pq}^{(v)}=
+  \frac{
+    (Z^{(b)}_{:p})^\T Z^{(v)}_{:q}
+  }{
+    \norm{Z^{(b)}_{:p}}_2\,\norm{Z^{(v)}_{:q}}_2
+  } .
+  \label{eq:cosine_response}
 \end{equation}
-其中 $i = 1,\dots,m_b$，$j = 1,\dots,m_v$。
-\end{definition}
+随后构造联合权重
+\[
+  W_{pq}^{(v)}=\max(P_{\mathrm{relax},pq}^{(v)},0)\,
+  \max(R_{pq}^{(v)},0).
+\]
+第一个因子来自全局对齐优化，包含响应对应与结构一致性的整体信息；第二个因子来自两个锚点响应向量的局部余弦相似度，反映该候选边在样本响应层面的可靠性。二者相乘相当于要求一条候选对应边同时满足“全局对齐可信”和“局部响应相似”：若任一项较低，联合权重都会被压低。外层的非负截断保证负相似度或负匹配权重不进入传输质量。该乘积门控类似于软匹配中的置信度融合、注意力机制中的权重重标定 \cite{vaswani2017_attention} 以及局部邻域图中的相似度筛选；但本文不引入完整最优传输求解，也不声称 \(T^{(v)}\) 具有最优传输意义。若某一非基准锚点对应的联合权重列全为零或包含非有限值，则用非负余弦相似度列作为该列的候选权重，以避免有效局部响应被完全丢弃。
 
-\begin{definition}[软 Top-L 加权对齐矩阵]
-\label{def:soft_topl}
-对非基准锚点 $j$，令
+对每个非基准锚点 \(q\)，保留权重最大的 \(L\) 个基准锚点：
 \begin{equation}
-\label{eq:soft_weight}
-w_{ij} = \max(\tilde{P}_{ij}, 0) \cdot \max(C_{ij}, 0),
+  \mathcal{B}_q=\TopL\bigl(\{W_{pq}^{(v)}\}_{p=1}^{m_b},L\bigr).
 \end{equation}
-保留 $w_{ij}$ 最大的 $L$ 个基准锚点 $i$，即
+该操作允许一个非基准锚点向多个基准锚点分配质量，也允许多个非基准锚点共同指向同一个基准锚点，从而缓解异构锚点数下的一对多和多对一关系。同时，Top-\(L\) 稀疏化避免稠密的低置信匹配边引入噪声。
+最终传输矩阵为
 \begin{equation}
-\label{eq:topL_mask}
-\mathcal{S}_j = \textsc{TopL}\bigl(\{w_{ij}\}_{i=1}^{m_b},\, L\bigr).
+  T_{pq}^{(v)}=
+  \begin{cases}
+    \displaystyle
+    \frac{W_{pq}^{(v)}}{\sum_{p'\in\mathcal{B}_q}W_{p'q}^{(v)}} ,
+    & p\in\mathcal{B}_q,\\[0.9em]
+    0, & \text{otherwise}.
+  \end{cases}
+  \label{eq:soft_topl_transfer}
 \end{equation}
-加权对齐矩阵 $\bm{T} \in \R^{m_b \times m_v}$ 的元素为
+若 \(p\notin\mathcal{B}_q\)，则 \(T_{pq}^{(v)}=0\)。若归一化分母为零，则在该局部 Top-\(L\) 集合内使用均匀权重。若某个基准锚点没有被任何非基准锚点覆盖，则为其补充一个权重最大的非基准锚点作为覆盖边；当该行联合权重无效时，使用非负余弦相似度选择补充边。该覆盖修复机制用于避免基准锚点在融合时完全失去来自非基准视图的信息。
+
+归一化后，每个非基准锚点 \(q\) 向其保留的若干基准锚点分配总质量为 \(1\)。因此 \(T^{(v)}\) 是局部稀疏软传输矩阵，而不是硬置换矩阵。这样做的动机是：PFPA 提供全局结构一致性较好的连续对应，余弦相似度补充锚图响应层面的局部可靠性，Top-\(L\) 保留高置信局部对应并抑制低置信噪声。
+
+对齐后的第 \(v\) 个视图锚图为
 \begin{equation}
-\label{eq:T_ij}
-T_{ij} = \begin{cases}
-\displaystyle\frac{w_{ij}}{\sum_{i' \in \mathcal{S}_j} w_{i'j}}, & i \in \mathcal{S}_j, \\
-0, & \text{otherwise}.
-\end{cases}
+  \bar Z^{(v)}=Z^{(v)}(T^{(v)})^\T\in\R^{n\times m_b}.
+  \label{eq:aligned_graph_row}
 \end{equation}
-\end{definition}
-
-\begin{remark}[未覆盖基准锚点的补充]
-若某基准锚点 $i$ 不在任何 $\mathcal{S}_j$ 中，则找到与 $i$ 最相似的非基准锚点 $j^* = \argmax_j C_{ij}$，将 $(i, j^*)$ 加入边集，确保每个基准锚点至少被一个非基准锚点覆盖。
-\end{remark}
-
-\subsection{等权融合}
-\label{subsec:fusion}
-
-\begin{definition}[等权融合锚图]
-\label{def:fusion}
-对基准视图使用恒等对齐 $\bm{T}_b = \bm{I}_{m_b}$，融合锚图为
-\begin{equation}
-\label{eq:fusion}
-\bm{S} = \frac{1}{V}\sum_{v=1}^{V}\bm{T}_v\bm{Z}^{(v)} \in \R^{m_b \times n}.
-\end{equation}
-融合后对 $\bm{S}$ 执行列归一化：$\bm{S}(:,i) \gets \bm{S}(:,i) / \1^\top\bm{S}(:,i)$。
-\end{definition}
-
-\begin{remark}
-本方法采用等权融合 $\frac{1}{V}$，不使用质量加权或对齐质量加权。这是原始 3AMVC 论文的设计选择：每个视图的锚图经对齐后在基准锚点空间中具有可比性，等权平均即可有效融合多视图信息。
-\end{remark}
-
+随后重新进行行归一化。最终按照式 \eqref{eq:fusion_row_notation} 等权融合。
 
 % ==================================================================
 \section{谱嵌入与聚类}
 \label{sec:spectral}
 
-\begin{definition}[谱嵌入]
-\label{def:spectral}
-对融合锚图 $\bm{S} \in \R^{m_b \times n}$ 执行 economy SVD：
+融合锚图 \(S\in\R^{n\times m_b}\) 行归一化后，执行经济型 SVD：
 \begin{equation}
-\label{eq:svd_fusion}
-\bm{S}^\top = \bm{U}\bm{\Sigma}\bm{V}^\top,
+  S=U\Sigma V^\T.
 \end{equation}
-取前 $k$ 个左奇异向量作为嵌入矩阵：
-\begin{equation}
-\label{eq:embedding}
-\bm{U}_k = \bm{U}(:, 1:k) \in \R^{n \times k}.
-\end{equation}
-\end{definition}
-
-\begin{definition}[行归一化 KMeans 聚类]
-\label{def:kmeans}
-对 $\bm{U}_k$ 的每行做 $\ell_2$ 归一化：
-\begin{equation}
-\label{eq:row_norm}
-\hat{\bm{u}}_i = \frac{\bm{U}_k(i,:)}{\norm{\bm{U}_k(i,:)}_2 + \epsilon},
-\end{equation}
-对 $\{\hat{\bm{u}}_i\}_{i=1}^n$ 执行 KMeans 聚类得到标签 $\hat{y}_i \in \{1,\dots,k\}$。
-\end{definition}
-
-\begin{remark}[多次重复评价]
-为消除 KMeans 随机初始化的影响，本方法重复执行 $R$ 次 KMeans（每次使用不同随机种子），报告 8 个聚类指标（ACC, NMI, Purity, F-score, Precision, Recall, AR, Entropy）的均值和标准差。
-\end{remark}
-
+取前
+\[
+  r=\min(c,\rank(S),m_b)
+\]
+个左奇异向量作为样本嵌入 \(U_r\in\R^{n\times r}\)，对其行向量做 \(\ell_2\) 归一化后执行 KMeans 得到最终聚类标签。真实标签只用于确定评价聚类数和计算 ACC、NMI、Purity、Fscore 等指标，不参与上述优化过程。
 
 % ==================================================================
-\section{复杂度分析}
+\section{复杂度分析与原方法比较}
 \label{sec:complexity}
 
-\Cref{tab:complexity} 给出各阶段的时间复杂度和空间复杂度。
+设第 \(v\) 个视图维度为 \(d_v\)、锚点数为 \(m_v\)，基准视图锚点数为 \(m_b\)，主优化迭代次数为 \(T_a\)，PFPA 迭代次数为 \(T_p\)，单纯形投影平均迭代量为 \(T_s\)。
 
-\begin{table}[htbp]
-\centering
-\caption{各阶段复杂度分析}
-\label{tab:complexity}
-\begin{tabular}{@{}lccc@{}}
-\toprule
-\textbf{阶段} & \textbf{操作} & \textbf{时间复杂度} & \textbf{空间复杂度} \\
-\midrule
-\multirow{3}{*}{\parbox{3cm}{\centering BIC-LR 锚点选择}}
-& SVD 投影 & $O(n_v d_v \min(n_v, d_v))$ & $O(n_v d_v)$ \\
-& 前缀和 SSE & $O(n_v d_v)$ & $O(n_v d_v)$ \\
-& 递归二分总 & $O(n_v d_v \log n_v)$ & $O(n_v d_v)$ \\
-\midrule
-\multirow{2}{*}{\parbox{3cm}{\centering 锚图学习}}
-& $\bm{A}$-更新 & $O(d_v m_v^2 + m_v^3)$ & $O(d_v m_v)$ \\
-& $\bm{Z}$-更新（$n$ 列） & $O(n m_v d_v)$ & $O(m_v n)$ \\
-\midrule
-\multirow{2}{*}{\parbox{3cm}{\centering 跨视图对齐}}
-& PFPA 迭代（$T$ 步） & $O(T m_b^2 m_v)$ & $O(m_b m_v)$ \\
-& DSN 投影（30 步） & $O(30\, m^2)$ & $O(m^2)$ \\
-\midrule
-\multirow{2}{*}{\parbox{3cm}{\centering 谱嵌入与聚类}}
-& SVD & $O(n m_b \min(n, m_b))$ & $O(n m_b)$ \\
-& KMeans（$R$ 次） & $O(R n k T_{\mathrm{KM}})$ & $O(nk)$ \\
-\bottomrule
-\end{tabular}
-\end{table}
+\subsection{BIC-LR 锚点选择复杂度}
 
-\begin{proposition}[总时间复杂度]
-\label{prop:total_complexity}
-设 $V$ 个视图的平均样本特征维度为 $\bar{d}$，平均锚点数为 $\bar{m}$，则总时间复杂度为
+对单个节点 \(C\)，主要开销为：
+\begin{itemize}[leftmargin=2em]
+  \item 中心化和 \(H_0\) SSE：\(O(|C|d_v)\)；
+  \item 经济型 SVD 精确计算：\(O(|C|d_v\min(|C|,d_v))\)；
+  \item 投影排序：\(O(|C|\log |C|)\)；
+  \item 前缀和、批量 SSE 与所有 BIC-LR 得分：\(O(|C|d_v)\)。
+\end{itemize}
+递归总复杂度是所有节点代价之和。排序项应写为
+\[
+  \sum_{C\in\mathcal{T}}O(|C|\log |C|),
+\]
+而不是被简单忽略；其中 \(\mathcal{T}\) 为递归过程中访问过的节点集合。若递归树较平衡，每层总样本数约为 \(n\)，排序部分可近似看作逐层累加的 \(O(n\log n)\) 级别项。与之对应，前缀 SSE 和候选得分枚举在每层约为 \(O(nd_v)\)。因此复杂度表述需要区分投影方向计算、投影值排序、前缀 SSE、候选得分枚举和递归树整体成本。
+
+若树较平衡且主方向计算不成为主导，BIC-LR 的 SSE 与得分部分可近似为 \(O(nd_v\log m_v)\) 或 \(O(nd_v\log n)\)；若树极不平衡或每个节点都做完整 SVD，代价会更高。
+
+原始 HBNC 主要基于距离排序和阈值判据；若其节点内需要根据距离序列或候选得分排序，也同样具有 \(O(|C|\log |C|)\) 的单节点排序成本。BIC-LR 额外引入似然、BIC 惩罚和投影方向计算，因此理论复杂度一般高于简单 HBNC 判据；但节点级前缀和、批量 SSE 和向量化实现会显著降低实际运行时间。
+
+\subsection{锚图构建复杂度}
+
+每次主迭代中，第 \(v\) 个视图的主要开销包括：
+\begin{itemize}[leftmargin=2em]
+  \item 计算 \(\widetilde X^{(v)}(\widetilde Z^{(v)})^\T\)：\(O(d_v n m_v)\)；
+  \item 计算 \(\widetilde Z^{(v)}(\widetilde Z^{(v)})^\T\)：\(O(nm_v^2)\)；
+  \item 最小二乘分支的广义逆：最坏 \(O(m_v^3)\)；
+  \item Procrustes 分支的 \(d_v\times m_v\) 经济型 SVD：约 \(O(d_vm_v^2)\)；
+  \item 计算 \((\widetilde A^{(v)})^\T\widetilde X^{(v)}\)：\(O(d_v n m_v)\)；
+  \item 岭系统求解和 \(n\) 个单纯形投影：约 \(O(m_v^3+m_v^2n+nm_vT_s)\)。
+\end{itemize}
+因此锚图学习部分总复杂度约为
 \begin{equation}
-\label{eq:total_complexity}
-\mathcal{O}\!\Bigl(\sum_{v=1}^V n d_v\log n + V \cdot T_{\mathrm{algo}} \cdot n\bar{m}\bar{d} + V \cdot T_{\mathrm{PFPA}} \cdot \bar{m}^3 + n\bar{m}^2 + RnkT_{\mathrm{KM}}\Bigr),
+  O\!\left(
+  T_a\sum_{v=1}^{V}
+  [d_vnm_v+nm_v^2+m_v^3+d_vm_v^2+nm_vT_s]
+  \right),
+  \label{eq:anchor_complexity}
 \end{equation}
-其中 $T_{\mathrm{algo}}$ 为锚图学习的交替迭代次数（典型值 $\leq 50$），$T_{\mathrm{PFPA}}$ 为对齐迭代次数（典型值 $\leq 50$），$T_{\mathrm{KM}}$ 为 KMeans 迭代次数（典型值 $\leq 100$）。
-\end{proposition}
+该部分与原始 3AMVC 的主优化基本一致，主要差异来自 BIC-LR 产生的视图特定 \(m_v\)。
 
-\begin{remark}[与完整图方法的对比]
-传统谱聚类需构造完整相似图 $\bm{W} \in \R^{n \times n}$，时间复杂度 $O(n^2 d)$，空间复杂度 $O(n^2)$。本方法通过锚图将复杂度降至 $O(n\bar{m}d)$，当 $\bar{m} \ll n$ 时具有显著优势。
-\end{remark}
+\subsection{基准视图选择复杂度}
 
+原始 3AMVC 使用 HBNC 的簇内距离和作为锚点质量度量。BIC-LR 改进版使用视图级 BIC 证据增益。若复用递归二分阶段已经得到的叶节点 SSE、叶节点样本数和整视图 SSE，则额外开销主要是若干标量对数似然与惩罚项计算，为 \(O(m_v)\)。若不复用这些统计量，则需要重新计算叶节点 SSE，复杂度为 \(O(nd_v)\)。因此视图级证据选择的额外代价可以通过缓存递归统计量控制在锚点级别。
 
-% ==================================================================
-\section{完整算法流程}
-\label{sec:full_algorithm}
+\subsection{跨视图对齐复杂度}
 
-\begin{algorithm}[htbp]
-\caption{BIC-LR 3AMVC 完整算法}
-\label{alg:full}
-\begin{algorithmic}[1]
-\Require 多视图数据 $\{\bm{X}^{(v)}\}_{v=1}^V$，聚类数 $k$，超参数 $\beta, \lambda, \lambda_{\mathrm{BIC}}, n_{\min}$
-\Ensure 聚类标签 $\hat{\bm{y}} \in \{1,\dots,k\}^n$
-\Statex \textbf{// Stage 1: 自适应锚点选择}
-\For{$v = 1, \dots, V$}
-    \State $(\bm{\Theta}^{(v)}, \bm{\ell}^{(v)}, \text{info}_v) \gets \textsc{BIC\_LR\_HBNC}(\bm{X}^{(v)}, \lambda_{\mathrm{BIC}}, n_{\min})$ \cref{alg:biclr}
-    \State $m_v \gets |\bm{\Theta}^{(v)}|$
-    \State $u_v \gets \textsc{ViewEvidence}(\bm{X}^{(v)}, \text{info}_v)$ \cref{def:view_evidence}
-\EndFor
-\State $b \gets \argmax_v u_v$ \cref{eq:target_view}
-\Statex \textbf{// Stage 2: 锚图学习与对齐融合}
-\For{$v = 1, \dots, V$}
-    \State $(\bm{A}^{(v)}, \bm{Z}^{(v)}) \gets \textsc{AnchorGraph}(\bm{X}^{(v)}, \bm{\Theta}^{(v)}, \beta)$ \cref{alg:anchor_graph}
-\EndFor
-\For{$v = 1, \dots, V$, $v \neq b$}
-    \State $(\bm{P}_v, \tilde{\bm{P}}_v) \gets \textsc{PFPA}(\bm{G}^{(b)}, \bm{G}^{(v)}, \bm{K}^{(v)}, \lambda)$ \cref{alg:pfpa}
-    \State $\bm{T}_v \gets \textsc{SoftTopL}(\tilde{\bm{P}}_v, \bm{C}^{(v)}, L)$ \cref{def:soft_topl}
-\EndFor
-\State $\bm{S} \gets \frac{1}{V}\bigl(\bm{Z}^{(b)} + \sum_{v \neq b}\bm{T}_v\bm{Z}^{(v)}\bigr)$ \cref{eq:fusion}
-\Statex \textbf{// Stage 3: 谱嵌入与聚类}
-\State $\bm{U}_k \gets \textsc{SVD\_Embedding}(\bm{S}, k)$ \cref{eq:embedding}
-\State $\hat{\bm{y}} \gets \textsc{KMeans}(\bm{U}_k, k, R)$ \cref{def:kmeans}
-\State \Return $\hat{\bm{y}}$
-\end{algorithmic}
-\end{algorithm}
+对一个非基准视图 \(v\)，构造跨视图相似矩阵
+\(C^{(v)}=(Z^{(b)})^\T Z^{(v)}\) 需要 \(O(nm_bm_v)\)；构造
+\(G^{(v)}=(Z^{(v)})^\T Z^{(v)}\) 需要 \(O(nm_v^2)\)，基准视图的 \(G^{(b)}\) 可复用。PFPA 每次迭代计算
+\(G^{(b)}PG^{(v)}\) 的复杂度约为
+\begin{equation}
+  O(m_b^2m_v+m_bm_v^2).
+\end{equation}
+双随机归一化在方阵上执行固定轮数。令
+\[
+  m_{\max}=\max(m_b,m_v),
+\]
+其复杂度为 \(O(m_{\max}^2)\)。软 Top-\(L\) 若对每列完整排序，复杂度为 \(O(m_vm_b\log m_b)\)；若使用部分选择，可降为 \(O(m_vm_b)\) 量级。对齐锚图 \(Z^{(v)}(T^{(v)})^\T\) 的稠密乘法为 \(O(nm_vm_b)\)，若 \(T^{(v)}\) 每列只保留 \(L\) 个非零元素，则为 \(O(nm_vL)\)。
 
+与原始 3AMVC 的硬匹配/置换式对齐相比，当前软 Top-\(L\) 增加了局部稀疏权重构造和覆盖修复，但避免把异构锚点数情形强行解释为一一置换。
+
+\subsection{谱嵌入、空间换时间与线性性结论}
+
+融合后 \(S\in\R^{n\times m_b}\)，当 \(n\ge m_b\) 时经济型 SVD 复杂度约为 \(O(nm_b^2)\)。KMeans 在 \(r\le c\) 维嵌入上运行，单次迭代约为 \(O(ncr)\)。
+
+向量化、前缀和、批量 SSE 和局部缓存都会增加临时矩阵或统计量存储，本质上是用空间换时间。不能把局部加速后的实际运行时间等同于更低的渐进复杂度。更准确的结论是：当视图数 \(V\)、锚点数 \(m_v\)、迭代次数 \(T_a,T_p\) 固定或远小于 \(n\) 时，锚图构建、融合和谱嵌入主项仍可视为关于 \(n\) 近似线性；BIC-LR 递归分裂在平衡树情形下带有 \(\log n\) 或 \(\log m_v\) 因子。因此整体不是严格 \(O(n)\)，而是“近似 \(O(n\log n)\) 的锚点选择，加上 \(O(nd_vm_v)\) 级别的锚图构建与锚点级对齐”。相比完整图谱聚类的 \(O(n^2)\) 存储和更高阶特征分解代价，仍保留锚点方法的可扩展性优势。
 
 % ==================================================================
-\section{原始 HBNC 路径}
+\section{与原始 HBNC 路径的关系}
 \label{sec:hbnc}
 
-作为对照，原始 3AMVC 使用 HBNC（Hierarchical Bisecting Neighbor Clustering）生成锚点。HBNC 的核心判据为距离阈值法：
-
-\begin{definition}[HBNC 距离判据]
-\label{def:hbnc_criterion}
-对目标样本 $\bm{x}_t$ 到节点内其他样本的距离序列 $\{d_i\}$ 排序后，定义
-\begin{equation}
-\label{eq:hbnc_cri}
-\mathrm{Cri}(k) = \frac{\bar{d}_{1:k}}{\frac{k(n-k)}{n^2}(\bar{d}_{1:k} - \bar{d}_{k+1:n})^2},
-\end{equation}
-其中 $\bar{d}_{1:k} = \frac{1}{k}\sum_{i=1}^k d_i$，$\bar{d}_{k+1:n} = \frac{1}{n-k}\sum_{i=k+1}^n d_i$。选择 $\mathrm{Cri}$ 最小的位置 $k^*$ 作为切分阈值。
-\end{definition}
-
-\begin{remark}[HBNC 与 BIC-LR 的区别]
-HBNC 使用固定距离阈值判据，缺乏统计假设检验的理论支撑；BIC-LR 使用 BIC 正则化似然比检验，自动平衡模型拟合与复杂度，且不依赖标签信息。
-\end{remark}
-
+原始 3AMVC 的 HBNC 通过目标样本与节点内样本的距离序列寻找二分阈值，并用簇内距离和判断锚点质量。BIC-LR 不改变 3AMVC 后续锚图学习、跨视图对齐、等权融合和谱聚类流程；它只把“是否继续分裂生成锚点”的局部判据替换为共享方差球形高斯模型下的 BIC 正则化似然比检验。原始 HBNC 路径仍可作为对照实验路径保留。
 
 % ==================================================================
 \bibliographystyle{plain}
